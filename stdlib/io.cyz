@@ -1,0 +1,15 @@
+// Cyz standard library: io
+// Provides basic console I/O intrinsics.
+//
+// Usage:
+//   include io;
+//   io.printf("Hello {name}!\n");
+//   string line = io.input();
+//
+// Notes:
+// - `io.printf` supports string interpolation/placeholders and positional arguments as supported by the compiler.
+// - `io.input` reads a line from standard input and returns it as `string`.
+//
+// The implementations are provided by the compiler/runtime intrinsics.
+export printf;
+export input;
