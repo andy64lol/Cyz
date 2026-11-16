@@ -21,8 +21,8 @@ struct Symbol {
 enum SymKind {
     Var,
     Param,
-    Ptr { target: TargetInfo, destroyed: bool },
-    Ref { target: TargetInfo, destroyed: bool },
+    Ptr { target: TargetInfo, destroyed: bool, used: bool },
+    Ref { target: TargetInfo, destroyed: bool, used: bool },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -93,17 +93,18 @@ impl<'a> Analyzer<'a> {
     }
     fn pop_scope(&mut self, end_span: Span) {
         if let Some(scope) = self.scopes.pop() {
-            // check all ptr/ref destroyed
             for name in scope.must_destroy {
                 if let Some(sym) = scope.vars.get(&name) {
-                    let destroyed = match &sym.kind {
-                        SymKind::Ptr { destroyed, .. } | SymKind::Ref { destroyed, .. } => *destroyed,
-                        _ => true,
+                    let (destroyed, used, kind_str) = match &sym.kind {
+                        SymKind::Ptr { destroyed, used, .. } => (*destroyed, *used, "pointer"),
+                        SymKind::Ref { destroyed, used, .. } => (*destroyed, *used, "reference"),
+                        _ => (true, true, "value"),
                     };
+                    let (dline, dcol) = crate::diagnostics::line_col(self.source, sym.decl_span.start);
                     if !destroyed {
-                        let k = match &sym.kind { SymKind::Ptr{..} => "pointer", SymKind::Ref{..} => "reference", _ => "value" };
-                        let (dline, dcol) = crate::diagnostics::line_col(self.source, sym.decl_span.start);
-                        self.errors.push(render_error(self.filename, self.source, Some(end_span), &crate::messages::sema_must_destroy(k, &name), Some(&crate::messages::sema_declared_here(self.filename, dline, dcol))));
+                        self.errors.push(render_error(self.filename, self.source, Some(end_span), &crate::messages::sema_must_destroy(kind_str, &name), Some(&crate::messages::sema_declared_here(self.filename, dline, dcol))));
+                    } else if !used {
+                        self.errors.push(render_error(self.filename, self.source, Some(end_span), &crate::messages::sema_ptr_ref_not_meaningfully_used(kind_str, &name), Some(&crate::messages::sema_declared_here(self.filename, dline, dcol))));
                     }
                 }
             }
@@ -453,12 +454,23 @@ impl<'a> Analyzer<'a> {
     fn analyze_stmt(&mut self, s: &Stmt) {
         match s {
             Stmt::VarDecl(v) => {
-                let inited = v.init.is_some();
-                self.declare_local(&v.name, v.ty.clone(), v.is_const, inited, v.span, SymKind::Var);
-                if let Some(init) = &v.init {
-                    self.check_expr(init);
-                    if let Some(t) = self.infer_expr_type(init) {
-                        self.check_type_compat(&v.ty, &t, Some(init), init.span, "variable initializer");
+                if v.is_global {
+                    // Global variable: lives for entire program, accessible from any scope per global visibility rules.
+                    self.declare_global(v);
+                    if let Some(init) = &v.init {
+                        self.check_expr(init);
+                        if let Some(t) = self.infer_expr_type(init) {
+                            self.check_type_compat(&v.ty, &t, Some(init), init.span, "variable initializer");
+                        }
+                    }
+                } else {
+                    let inited = v.init.is_some();
+                    self.declare_local(&v.name, v.ty.clone(), v.is_const, inited, v.span, SymKind::Var);
+                    if let Some(init) = &v.init {
+                        self.check_expr(init);
+                        if let Some(t) = self.infer_expr_type(init) {
+                            self.check_type_compat(&v.ty, &t, Some(init), init.span, "variable initializer");
+                        }
                     }
                 }
             }
@@ -539,7 +551,7 @@ impl<'a> Analyzer<'a> {
                 if let Some(scope) = self.scopes.last_mut() {
                     if scope.vars.contains_key(name) { self.err(*span, crate::messages::sema_duplicate_scope(name)); }
                     else {
-                        scope.vars.insert(name.clone(), Symbol { ty: Type::Ptr(Box::new(ty.clone())), is_const: false, is_global: false, initialized: true, decl_span: *span, decl_depth: depth, kind: SymKind::Ptr { target: tinfo, destroyed: false } });
+                        scope.vars.insert(name.clone(), Symbol { ty: Type::Ptr(Box::new(ty.clone())), is_const: false, is_global: false, initialized: true, decl_span: *span, decl_depth: depth, kind: SymKind::Ptr { target: tinfo, destroyed: false, used: false } });
                         scope.must_destroy.push(name.clone());
                     }
                 }
@@ -552,7 +564,7 @@ impl<'a> Analyzer<'a> {
                 if let Some(scope) = self.scopes.last_mut() {
                     if scope.vars.contains_key(name) { self.err(*span, crate::messages::sema_duplicate_scope(name)); }
                     else {
-                        scope.vars.insert(name.clone(), Symbol { ty: Type::Ref(Box::new(ty.clone())), is_const: false, is_global: false, initialized: true, decl_span: *span, decl_depth: depth, kind: SymKind::Ref { target: tinfo, destroyed: false } });
+                        scope.vars.insert(name.clone(), Symbol { ty: Type::Ref(Box::new(ty.clone())), is_const: false, is_global: false, initialized: true, decl_span: *span, decl_depth: depth, kind: SymKind::Ref { target: tinfo, destroyed: false, used: false } });
                         scope.must_destroy.push(name.clone());
                     }
                 }
@@ -580,14 +592,27 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn validate_ptr_ref_target(&mut self, declared_ty: &Type, target: &Expr, span: Span, _is_ptr: bool) {
-        // target must be a valid lvalue identifier (variable) that exists and is accessible
+    fn validate_ptr_ref_target(&mut self, declared_ty: &Type, target: &Expr, span: Span, is_ptr: bool) {
         if let ExprKind::Ident(n) = &target.kind {
-            if let Some(sym) = self.lookup_var(n, target.span).cloned().or_else(|| self.globals.get(n).cloned()) {
-                // check type matches
+            let _kind_str = if is_ptr { "pointer" } else { "reference" };
+            // Global variable targets: accessible per global visibility rules, may be targeted from local scopes.
+            if let Some(gsym) = self.globals.get(n).cloned() {
+                if !types_exact_eq(declared_ty, &gsym.ty) {
+                    self.err(span, crate::messages::sema_invalid_ptr_ref_target_type(n, &format!("{:?}", gsym.ty), &format!("{:?}", declared_ty)));
+                }
+                return;
+            }
+            // Local/ordinary target must exist in the exact same scope as the pointer/reference handle.
+            if let Some(sym) = self.find_symbol_in_current_scope(n).cloned() {
+                // disallow taking ptr/ref to another ptr/ref handle as "target variable"? target should be a variable
                 if !types_exact_eq(declared_ty, &sym.ty) {
                     self.err(span, crate::messages::sema_invalid_ptr_ref_target_type(n, &format!("{:?}", sym.ty), &format!("{:?}", declared_ty)));
                 }
+                return;
+            }
+            if self.is_declared_in_outer_scope(n) {
+                // cannot access ordinary outer-scope variable (and thus cannot form same-scope target)
+                self.err_note(target.span, crate::messages::sema_invalid_ptr_ref_target(n), crate::messages::sema_invalid_ptr_ref_target_note().to_string());
             } else {
                 self.err_note(target.span, crate::messages::sema_invalid_ptr_ref_target(n), crate::messages::sema_invalid_ptr_ref_target_note().to_string());
             }
@@ -603,13 +628,18 @@ impl<'a> Analyzer<'a> {
             return;
         }
         let scope_idx = cur_depth - 1;
+        if self.globals.contains_key(name) && !self.scopes[scope_idx].vars.contains_key(name) {
+            // Global variables cannot be destroyed using unptr/unref.
+            self.err(span, crate::messages::sema_not_a_pointer_or_ref(name, if is_ptr {"pointer"} else {"reference"}));
+            return;
+        }
         let Some(sym_snapshot) = self.scopes[scope_idx].vars.get(name).cloned() else {
             self.err(span, crate::messages::sema_cannot_destroy_not_found(if is_ptr {"pointer"} else {"reference"}, name));
             return;
         };
         let mut destroy_now = false;
         match (&sym_snapshot.kind, is_ptr) {
-            (SymKind::Ptr { target: tinfo, destroyed }, true) => {
+            (SymKind::Ptr { target: tinfo, destroyed, .. }, true) => {
                 let expected_ptr_ty = Type::Ptr(Box::new(ty.clone()));
                 if !types_exact_eq(&sym_snapshot.ty, &expected_ptr_ty) {
                     self.err(span, crate::messages::sema_unptr_type_mismatch(name, &format!("{:?}", sym_snapshot.ty), &format!("{:?}", expected_ptr_ty)));
@@ -620,7 +650,7 @@ impl<'a> Analyzer<'a> {
                 if *destroyed { self.err(span, crate::messages::sema_ptr_already_destroyed(name)); }
                 else { destroy_now = true; }
             }
-            (SymKind::Ref { target: tinfo, destroyed }, false) => {
+            (SymKind::Ref { target: tinfo, destroyed, .. }, false) => {
                 let expected_ref_ty = Type::Ref(Box::new(ty.clone()));
                 if !types_exact_eq(&sym_snapshot.ty, &expected_ref_ty) {
                     self.err(span, crate::messages::sema_unref_type_mismatch(name, &format!("{:?}", sym_snapshot.ty), &format!("{:?}", expected_ref_ty)));
@@ -663,6 +693,7 @@ impl<'a> Analyzer<'a> {
                             self.err(e.span, crate::messages::sema_used_before_assignment(name));
                         }
                     }
+                    self.mark_used(name);
                 }
             }
             ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Char(_) => {}
@@ -714,6 +745,26 @@ impl<'a> Analyzer<'a> {
         false
     }
 
+    fn mark_used(&mut self, name: &str) {
+        let cur_depth = self.scopes.len();
+        if cur_depth > 0 {
+            let idx = cur_depth - 1;
+            if let Some(sym) = self.scopes[idx].vars.get_mut(name) {
+                match &mut sym.kind {
+                    SymKind::Ptr { used, .. } | SymKind::Ref { used, .. } => { *used = true; return; }
+                    _ => {}
+                }
+            }
+        }
+        // if declared in outer scope it's not accessible for ordinary vars; globals aren't ptr/ref handles
+    }
+
+    fn find_symbol_in_current_scope(&self, name: &str) -> Option<&Symbol> {
+        let cur_depth = self.scopes.len();
+        if cur_depth == 0 { return None; }
+        self.scopes[cur_depth - 1].vars.get(name)
+    }
+
     fn check_assign(&mut self, lhs: &Expr, rhs: &Expr, span: Span) {
         match &lhs.kind {
             ExprKind::Ident(name) => {
@@ -739,7 +790,13 @@ impl<'a> Analyzer<'a> {
                     if sym.is_const { self.err(lhs.span, crate::messages::sema_cannot_assign_const(name)); }
                     let target_ty = match &sym.ty { Type::Ref(inner) => (**inner).clone(), _ => sym.ty.clone() };
                     if let Some(rt) = rhs_ty { self.check_type_compat(&target_ty, &rt, Some(rhs), span, "assignment"); }
-                    if let Some(s) = self.scopes[scope_idx].vars.get_mut(name) { s.initialized = true; }
+                    if let Some(s) = self.scopes[scope_idx].vars.get_mut(name) {
+                        s.initialized = true;
+                        match &mut s.kind {
+                            SymKind::Ref { used, .. } => *used = true, // assigning through ref modifies target (meaningful use)
+                            _ => {}
+                        }
+                    }
                     return;
                 }
                 if self.is_declared_in_outer_scope(name) {

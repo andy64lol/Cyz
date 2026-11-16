@@ -80,6 +80,8 @@ pub mod keys {
     pub const SEMA_NEG_NUMERIC_REQUIRED: &str = "sema.neg_numeric_required";
     pub const SEMA_NOT_BOOL_REQUIRED: &str = "sema.not_bool_required";
     pub const SEMA_FUNC_ARITY: &str = "sema.func_arity";
+    pub const SEMA_PTR_REF_SAME_SCOPE: &str = "sema.ptr_ref_same_scope";
+    pub const SEMA_PTR_REF_NOT_MEANINGFULLY_USED: &str = "sema.ptr_ref_not_meaningfully_used";
 }
 
 // --- CLI ---
@@ -157,3 +159,6 @@ pub fn sema_logical_bool_required() -> &'static str { "Logical operators require
 pub fn sema_neg_numeric_required() -> &'static str { "Negation requires a numeric operand" }
 pub fn sema_not_bool_required() -> &'static str { "Logical not requires a bool operand" }
 pub fn sema_func_arity(name: &str, expected: usize, got: usize) -> String { format!("Function '{}' expects {} arguments, got {}", name, expected, got) }
+
+pub fn sema_ptr_ref_same_scope(kind: &str, name: &str, target: &str) -> String { format!("{} '{}' must exist in the exact same scope as its target '{}'", kind, name, target) }
+pub fn sema_ptr_ref_not_meaningfully_used(kind: &str, name: &str) -> String { format!("{} '{}' must be meaningfully used", kind, name) }

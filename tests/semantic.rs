@@ -220,6 +220,8 @@ int main() {
     }
     int32 x = 1;
     ptr int32 p -> x;
+    x = (x as int32);
+    io.printf("{p}");
     unptr int32 p -> x;
     return 0;
 }
