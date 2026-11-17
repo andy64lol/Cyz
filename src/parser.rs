@@ -448,3 +448,74 @@ fn parse_interp_string(s: &str, span: Span) -> Expr {
     if parts.len() == 1 { if let InterpPart::Lit(l) = &parts[0] { return Expr::new(ExprKind::Str(l.clone()), span); } }
     Expr::new(ExprKind::InterpolatedString(parts), span)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse_src(src: &str) -> Program {
+        let toks = lex(src).unwrap();
+        parse(&toks).unwrap()
+    }
+
+    #[test]
+    fn parses_function_and_var_decls() {
+        let p = parse_src("global int32 g = 1;\nint main() { return 0; }");
+        assert!(matches!(p.items[0], Item::GlobalVar(_)));
+        match &p.items[1] {
+            Item::Function(f) => {
+                assert_eq!(f.name, "main");
+                assert_eq!(f.body.len(), 1);
+            }
+            other => panic!("expected function, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn parses_array_and_pointer_types() {
+        let p = parse_src("arr[int32] f() { return [1, 2]; }");
+        match &p.items[0] {
+            Item::Function(f) => assert_eq!(f.ret_type, Type::Array(Box::new(Type::Int32))),
+            _ => panic!("expected function"),
+        }
+        let p = parse_src("int main() { ptr int32 p -> x; unptr int32 p -> x; return 0; }");
+        match &p.items[0] {
+            Item::Function(f) => {
+                assert!(matches!(f.body[0], Stmt::PtrDecl { .. }));
+                assert!(matches!(f.body[1], Stmt::Unptr { .. }));
+            }
+            _ => panic!("expected function"),
+        }
+    }
+
+    #[test]
+    fn respects_operator_precedence() {
+        let p = parse_src("int main() { int32 x = 1 + 2 * 3; return 0; }");
+        match &p.items[0] {
+            Item::Function(f) => match &f.body[0] {
+                Stmt::VarDecl(v) => match &v.init.as_ref().unwrap().kind {
+                    ExprKind::Binary(_, BinOp::Add, right) => {
+                        assert!(matches!(right.kind, ExprKind::Binary(_, BinOp::Mul, _)));
+                    }
+                    other => panic!("unexpected expression: {:?}", other),
+                },
+                other => panic!("unexpected statement: {:?}", other),
+            },
+            _ => panic!("expected function"),
+        }
+    }
+
+    #[test]
+    fn parses_control_flow() {
+        let p = parse_src(
+            "int main() { if (true) { return 0; } else { return 1; } for (i = 0; i < 2; i += 1) { } return 0; }",
+        );
+        match &p.items[0] {
+            Item::Function(f) => {
+                assert!(matches!(f.body[0], Stmt::If { .. }));
+                assert!(matches!(f.body[1], Stmt::For { .. }));
+            }
+            _ => panic!("expected function"),
+        }
+    }
+}

@@ -1,65 +1,205 @@
-mod lexer;
-mod parser;
 mod ast;
 mod codegen;
 mod diagnostics;
-mod sema;
+mod lexer;
 mod messages;
+mod parser;
+mod sema;
 
 use std::env;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[derive(Default)]
+struct CompileArgs {
+    input: Option<String>,
+    output: Option<String>,
+    output_explicit: bool,
+    emit_c: bool,
+    compile_only: bool,
+    shared: bool,
+    cc: Option<String>,
+    include_dirs: Vec<PathBuf>,
+    debug: bool,
+}
+
+enum CommandLine {
+    Help,
+    Version,
+    New(String),
+    Compile(CompileArgs),
+}
+
 fn main() {
-    let args: Vec<String> = env::args().collect();
-    if args.len() < 2 {
-        eprintln!("{}", messages::cli_usage());
-        eprintln!("{}", messages::cli_opt_o());
-        eprintln!("{}", messages::cli_opt_c());
-        eprintln!("{}", messages::cli_opt_shared());
-        eprintln!("{}", messages::cli_opt_emit_c());
-        std::process::exit(1);
+    // Environment locale first; --lang can override it below.
+    if let Ok(lang) = env::var("CYZ_LANG") {
+        if let Err(e) = messages::set_locale(&lang) {
+            eprintln!("{}", e);
+            std::process::exit(1);
+        }
     }
 
-    let input_path = &args[1];
-    let mut output: Option<String> = None;
-    let mut emit_c = false;
-    let mut compile_only = false;
-    let mut shared = false;
+    let args: Vec<String> = env::args().skip(1).collect();
+    let cmd = match parse_args(&args) {
+        Ok(c) => c,
+        Err(msg) => {
+            eprintln!("{}", msg);
+            eprintln!("{}", messages::cli_note_run_help());
+            std::process::exit(1);
+        }
+    };
 
-    let mut i = 2;
+    match cmd {
+        CommandLine::Help => print_help(),
+        CommandLine::Version => println!("{}", messages::cli_version(VERSION)),
+        CommandLine::New(name) => create_project(&name),
+        CommandLine::Compile(a) => compile(a),
+    }
+}
+
+fn parse_args(args: &[String]) -> Result<CommandLine, String> {
+    if args.first().map(|s| s.as_str()) == Some("new") {
+        if args.len() != 2 {
+            return Err(messages::cli_new_usage().to_string());
+        }
+        return Ok(CommandLine::New(args[1].clone()));
+    }
+
+    let mut a = CompileArgs::default();
+    let mut help = false;
+    let mut version = false;
+    let mut i = 0;
+    let mut only_inputs = false;
     while i < args.len() {
-        match args[i].as_str() {
+        let arg = &args[i];
+        if only_inputs {
+            set_input(&mut a, arg)?;
+            i += 1;
+            continue;
+        }
+        let (name, inline_value) = match arg.split_once('=') {
+            Some((n, v)) if n.starts_with("--") => (n.to_string(), Some(v.to_string())),
+            _ => (arg.clone(), None),
+        };
+        match name.as_str() {
+            "--" => only_inputs = true,
+            "-h" | "--help" => help = true,
+            "-V" | "--version" => version = true,
+            "--emit-c" => a.emit_c = true,
+            "-c" => a.compile_only = true,
+            "-shared" | "--shared" => a.shared = true,
+            "--debug" => a.debug = true,
             "-o" => {
-                i += 1;
-                if i < args.len() { output = Some(args[i].clone()); }
+                let v = take_value(args, &mut i, inline_value, "-o")?;
+                a.output = Some(v);
+                a.output_explicit = true;
             }
-            "--emit-c" => emit_c = true,
-            "-c" => compile_only = true,
-            "-shared" => shared = true,
-            _ => {
-                eprintln!("{}", messages::cli_unknown_option(&args[i]));
-                std::process::exit(1);
+            "--cc" => {
+                let v = take_value(args, &mut i, inline_value, "--cc")?;
+                a.cc = Some(v);
             }
+            "-I" => {
+                let v = take_value(args, &mut i, inline_value, "-I")?;
+                a.include_dirs.push(PathBuf::from(v));
+            }
+            "--lang" => {
+                let v = take_value(args, &mut i, inline_value, "--lang")?;
+                messages::set_locale(&v)?;
+            }
+            _ if name.starts_with("-I") && name.len() > 2 => {
+                a.include_dirs.push(PathBuf::from(&name[2..]));
+            }
+            _ if name.starts_with("-o") && name.len() > 2 => {
+                a.output = Some(name[2..].to_string());
+                a.output_explicit = true;
+            }
+            _ if name.starts_with('-') => return Err(messages::cli_unknown_option(&name)),
+            _ => set_input(&mut a, arg)?,
         }
         i += 1;
     }
 
+    if help {
+        return Ok(CommandLine::Help);
+    }
+    if version {
+        return Ok(CommandLine::Version);
+    }
+    if a.compile_only && a.shared {
+        return Err(messages::cli_conflicting_flags("-c", "-shared"));
+    }
+    if a.input.is_none() {
+        return Err(messages::cli_no_input().to_string());
+    }
+    Ok(CommandLine::Compile(a))
+}
+
+fn take_value(args: &[String], i: &mut usize, inline_value: Option<String>, opt: &str) -> Result<String, String> {
+    if let Some(v) = inline_value {
+        if v.is_empty() {
+            return Err(messages::cli_missing_arg(opt));
+        }
+        return Ok(v);
+    }
+    *i += 1;
+    match args.get(*i) {
+        Some(v) if !v.is_empty() => Ok(v.clone()),
+        _ => Err(messages::cli_missing_arg(opt)),
+    }
+}
+
+fn set_input(a: &mut CompileArgs, value: &str) -> Result<(), String> {
+    if let Some(first) = &a.input {
+        return Err(messages::cli_multiple_inputs(first, value));
+    }
+    a.input = Some(value.to_string());
+    Ok(())
+}
+
+fn print_help() {
+    println!("{}", messages::cli_about(VERSION));
+    println!("{}", messages::cli_usage());
+    println!();
+    println!("{}", messages::cli_opt_o());
+    println!("{}", messages::cli_opt_c());
+    println!("{}", messages::cli_opt_shared());
+    println!("{}", messages::cli_opt_emit_c());
+    println!("{}", messages::cli_opt_cc());
+    println!("{}", messages::cli_opt_include());
+    println!("{}", messages::cli_opt_lang());
+    println!("{}", messages::cli_opt_debug());
+    println!("{}", messages::cli_opt_help());
+    println!("{}", messages::cli_opt_version());
+    println!();
+    println!("{}", messages::cli_new_usage());
+}
+
+fn compile(a: CompileArgs) {
+    let input_path = a.input.as_deref().unwrap_or("");
     let input_stem = Path::new(input_path)
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("out");
 
-    let output = output.unwrap_or_else(|| {
-        if compile_only { format!("{}.o", input_stem) }
-        else if shared { format!("lib{}.so", input_stem) }
-        else { "a.out".to_string() }
+    let output = a.output.clone().unwrap_or_else(|| {
+        if a.compile_only {
+            format!("{}.o", input_stem)
+        } else if a.shared {
+            format!("lib{}.so", input_stem)
+        } else {
+            "a.out".to_string()
+        }
     });
 
     let source = match fs::read_to_string(input_path) {
         Ok(s) => s,
-        Err(e) => { eprintln!("{}", messages::cli_failed_read(input_path, e)); std::process::exit(1); }
+        Err(e) => {
+            eprintln!("{}", messages::cli_failed_read(input_path, e));
+            std::process::exit(1);
+        }
     };
 
     let tokens = match lexer::lex(&source) {
@@ -73,20 +213,20 @@ fn main() {
     let program = match parser::parse(&tokens) {
         Ok(p) => p,
         Err(e) => {
-            // parser currently returns String; try to attach EOF span if no better info
             let span = tokens.last().map(|t| t.span);
             eprintln!("{}", diagnostics::render_error(input_path, &source, span, &e, None));
             std::process::exit(1);
         }
     };
 
-    if let Err(e) = sema::analyze(&program, input_path, &source) {
+    if let Err(e) = sema::analyze(&program, input_path, &source, &a.include_dirs) {
         eprintln!("{}", e);
         std::process::exit(1);
     }
 
     let base_dir = Path::new(input_path).parent().unwrap_or(Path::new("."));
-    let c_code = match codegen::generate(&program, base_dir, input_path, &source) {
+    let options = codegen::Options { include_dirs: a.include_dirs.clone(), debug: a.debug };
+    let c_code = match codegen::generate(&program, base_dir, input_path, &source, &options) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("{}", e);
@@ -94,33 +234,93 @@ fn main() {
         }
     };
 
+    if a.emit_c {
+        let c_path = if a.output_explicit {
+            output.clone()
+        } else {
+            format!("{}.c", input_stem)
+        };
+        if let Err(e) = fs::write(&c_path, &c_code) {
+            eprintln!("{}", messages::cli_failed_write(&c_path, e));
+            std::process::exit(1);
+        }
+        println!("{}", messages::cli_wrote(&c_path));
+        return;
+    }
+
     let c_path = format!("{}.c", output);
     if let Err(e) = fs::write(&c_path, &c_code) {
         eprintln!("{}", messages::cli_failed_write(&c_path, e));
         std::process::exit(1);
     }
-    if emit_c {
-        println!("{}", messages::cli_wrote(&c_path));
-        return;
-    }
 
-    let mut cmd = Command::new("cc");
-    if compile_only {
+    let cc = a
+        .cc
+        .clone()
+        .or_else(|| env::var("CYZ_CC").ok().filter(|s| !s.is_empty()))
+        .unwrap_or_else(|| "cc".to_string());
+    let mut cmd = Command::new(&cc);
+    if a.debug {
+        cmd.args(["-g", "-O0"]);
+    } else {
+        cmd.arg("-O2");
+    }
+    if a.compile_only {
         cmd.args(["-c", &c_path, "-o", &output]);
-    } else if shared {
+    } else if a.shared {
         cmd.args(["-shared", "-fPIC", &c_path, "-o", &output]);
     } else {
-        cmd.args(["-O2", &c_path, "-o", &output]);
+        cmd.args([&c_path, "-o", &output]);
     }
 
     let status = match cmd.status() {
         Ok(s) => s,
-        Err(e) => { eprintln!("{}", messages::cli_failed_run_cc(e)); std::process::exit(1); }
+        Err(e) => {
+            eprintln!("{}", messages::cli_failed_run_cc(e));
+            std::process::exit(1);
+        }
     };
     if !status.success() {
         std::process::exit(1);
     }
 
-    let _ = fs::remove_file(&c_path);
+    if env::var("CYZ_KEEP_C").ok().as_deref() != Some("1") {
+        let _ = fs::remove_file(&c_path);
+    }
     println!("{}", messages::cli_wrote(&output));
+}
+
+fn create_project(name: &str) {
+    let dir = Path::new(name);
+    if dir.exists() {
+        eprintln!("{}", messages::cli_failed_write(name, "path already exists"));
+        std::process::exit(1);
+    }
+    let package_name = dir
+        .file_name()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("cyz_project");
+    let src_dir = dir.join("src");
+    if let Err(e) = fs::create_dir_all(&src_dir) {
+        eprintln!("{}", messages::cli_failed_write(&src_dir.display().to_string(), e));
+        std::process::exit(1);
+    }
+    let manifest = format!(
+        "[package]\nname = \"{}\"\nversion = \"0.0.1\"\nentry = \"src/main.cyz\"\n",
+        package_name
+    );
+    let main_cyz = format!(
+        "include io;\n\nint main() {{\n    io.printf(\"Hello from {}!\\n\");\n    return 0;\n}}\n",
+        package_name.replace('\\', "\\\\").replace('"', "\\\"")
+    );
+    if let Err(e) = fs::write(dir.join("cyz.toml"), manifest) {
+        eprintln!("{}", messages::cli_failed_write("cyz.toml", e));
+        std::process::exit(1);
+    }
+    if let Err(e) = fs::write(src_dir.join("main.cyz"), main_cyz) {
+        eprintln!("{}", messages::cli_failed_write("src/main.cyz", e));
+        std::process::exit(1);
+    }
+    println!("{}", messages::cli_created_project(name));
 }

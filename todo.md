@@ -1,33 +1,105 @@
 # Cyz Compiler TODO
 
-## Completed (current baseline)
-- [x] **Versioning**: set project version to `0.0.1`.
-- [x] **Diagnostics**: add source locations (line/column/span) to lexer/parser/semantic/codegen-reported errors; improve messages and reporting (`filename:line:column: error`, notes where applicable).
-- [x] **Translation/i18n keys**: centralize user-facing compiler messages (CLI, diagnostics labels, lexer/parser/codegen/semantic errors and notes) in `src/messages.rs` with stable translation keys and message catalog functions.
-- [x] **Type checking & semantic analysis (baseline)**: symbol table/scope tracking; strict scope visibility (ordinary vars not accessible from nested scopes, `global` visibility rules); exact static type checks; reject implicit numeric conversions; validate explicit `as` casts; baseline definite-assignment checks; pointer/reference tracking, lifetime/target validation, required `unptr`/`unref`, meaningful-use checks, and invalid destroy detection.
-- [x] **Module/include system (baseline)**: include path resolution for local files and stdlib, module/export handling, and duplicate include handling; `io` provided as a separate stdlib module (`stdlib/io.cyz`).
-- [x] **String interpolation (baseline)**: expression/placeholder interpolation support in supported contexts (including `io.printf` formatting paths as implemented).
-- [x] **Scoping/name resolution rules (baseline)**: globals, block scopes, ordinary-variable nested-scope inaccessibility, and function/module resolution consistent with current examples.
-- [x] **Standard library / `io` separation (baseline)**: `stdlib/io.cyz` module with compiler/runtime-intrinsic-backed `io.printf`/`io.input`.
-- [x] **Automated tests (baseline)**: integration/e2e semantic tests compiling valid/invalid `.cyz` programs and validating diagnostics/behavior (`tests/semantic.rs`).
-- [x] **Example-driven conformance (current examples)**: `example/*.cyz` compile and `example/main.cyz` runs with expected/improved output under current semantics.
-- [x] **Documentation**: usage guide, language overview, semantic rules, stdlib docs, and architecture/pipeline notes (`docs/`).
+## Completed
+
+### Baseline
+- [x] **Versioning**: project version `0.0.1`.
+- [x] **Diagnostics**: source locations (line/column/span) across lexer, parser, semantic
+      analysis, and codegen; `filename:line:column: error: ...` with notes.
+- [x] **Translation/i18n keys**: all user-facing messages centralized in
+      `src/messages.rs` with stable functions, including CLI, diagnostics, lexer, parser,
+      semantic, codegen, and runtime messages.
+- [x] **Type checking & semantic analysis (baseline)**: symbol tables/scopes, strict scope
+      visibility, exact static typing, no implicit numeric conversions, validated `as`
+      casts, pointer/reference tracking, lifetime/target validation, required
+      `unptr`/`unref`, meaningful-use checks, and invalid destroy detection.
+- [x] **Module/include system (baseline)**: include resolution for local files and stdlib,
+      module/export handling, duplicate include handling, and `io` as a stdlib module.
+- [x] **String interpolation (baseline)**: `{expr}` and positional `{}` placeholders,
+      including `io.printf` formatting and general interpolated strings.
+- [x] **Scoping/name resolution rules (baseline)**: globals, block scopes, ordinary-variable
+      nested-scope inaccessibility, and function/module resolution.
+- [x] **Standard library / `io` separation**: `stdlib/io.cyz` with compiler/runtime-backed
+      `io.printf` and `io.input`.
+- [x] **Automated tests (baseline)**: `tests/semantic.rs` compiles valid/invalid programs
+      and checks diagnostics and behavior.
+- [x] **Example-driven conformance**: `example/*.cyz` compile; `example/main.cyz` runs with
+      the expected output under current semantics.
+
+### Specification and documentation
+- [x] **Spec & semantics**: added `docs/spec.md` covering lexical structure, full grammar,
+      types, scopes, expressions, literal typing, arrays, pointers/references, modules,
+      data flow, evaluation, diagnostics, and limitations.
+- [x] **Documentation refresh**: `docs/language.md`, `docs/compiler.md`,
+      `docs/semantics.md`, `docs/stdlib.md`, and `docs/README.md` now describe the
+      implemented language, CLI, semantics, array runtime, and `io` module.
+
+### Language implementation
+- [x] **Arrays**: heap-backed runtime descriptor (`data`, `len`, `elem_size`, `kind`),
+      literals, `.len`, typed element storage, nested arrays, passing/assignment with
+      shared storage, runtime bounds checking, and recursive pretty-printing.
+- [x] **Pointers & refs correctness**: target/type validation, same-scope rules, global
+      targets, transparent read/write, path-sensitive destruction, meaningful-use checks,
+      double-destroy rejection, and handle parameters.
+- [x] **Definite assignment**: path-sensitive analysis across branches and loops, including
+      constant-condition pruning and per-symbol initialized sets.
+- [x] **Module/include system**: canonical-path deduplication, include-cycle detection with
+      chain reporting, module-stem collision detection, exported-function lookup as
+      `module.member`, private module functions, internal name rewriting, and C
+      namespacing.
+- [x] **Literals/conversions**: value-based integer literal typing, contextual range
+      checks (signed/unsigned/char), rejection of negative unsigned literals, float literal
+      compatibility, and constant integer folding.
+- [x] **Codegen/runtime**: type-directed formatting instead of heuristic `%d`, booleans as
+      `true`/`false`, typed array printing, pointer/reference transparency, simple constant
+      folding, global hoisting, non-constant global initializer insertion, and optional
+      `#line` source mapping.
+- [x] **Testing**: 13 lexer/parser/codegen unit tests, 14 end-to-end feature tests
+      (`tests/features.rs`), and 15 semantic tests (`tests/semantic.rs`); 42 tests total.
+- [x] **CLI**: `-h/--help`, `-V/--version`, `-o`, `-c`, `-shared`, `--emit-c`, `--cc`,
+      repeatable `-I`, `--lang`, `--debug`, `--`, option validation, output naming, and
+      `cyz new`.
+- [x] **Localization runtime**: locale selection through `CYZ_LANG` and `--lang` with `en`
+      and `es` catalogs.
+- [x] **CI/build checks**: `.github/workflows/ci.yml` builds and tests on Ubuntu and macOS
+      and compiles the examples.
 
 ## Remaining / next
-- [ ] **Spec & semantics**: define/document full `.cyz` language semantics formally (types, scoping, pointers/refs, arrays, modules, evaluation rules).
-- [ ] **Arrays**: complete array representation/metadata (length), safe indexing behavior, literals/returns/passing semantics, and general printing/formatting support.
-- [ ] **Pointers & refs correctness**: complete full intended semantics (target forms/aliasing/lifetimes/interactions) and path-sensitive enforcement (e.g. destruction on all control-flow paths).
-- [ ] **Definite assignment**: path-sensitive analysis across all control-flow branches.
-- [ ] **Module/include system**: full namespace/import/visibility semantics, multi-file build model details, and include-cycle handling.
-- [ ] **Literals/conversions**: fully specified/enforced numeric/char/string literal rules and conversions (including overflows and complete literal typing).
-- [ ] **Language features**: add missing specified features (e.g. structs/enums, methods, pattern matching, generics, error handling), if/when specified.
-- [ ] **Codegen/runtime**: replace heuristic printf/type lowering with fully correct formatting/conversions; safer memory/runtime model; improve C emission quality/portability.
-- [ ] **Testing**: expand coverage (lexer/parser/codegen unit tests, more semantic/control-flow/path and runtime/output tests).
-- [ ] **CLI**: help/version flags, better option validation, configurable `cc`, include paths, output naming controls.
-- [ ] **Localization runtime**: load/select alternate translation catalogs/locales using the existing message keys.
-- [ ] **CI/build checks** and regression coverage for supported platforms.
+
+- [ ] **Memory ownership**: arrays, interpolated strings, and `io.input` results are
+      heap-allocated and never freed. Design an ownership/destruction model (or document a
+      deliberate leak policy) before adding long-running workloads.
+- [ ] **Array completeness**: typed empty literals, growth/slicing (if specified), and
+      full 128-bit element printing.
+- [ ] **Return completeness**: diagnose non-`void` functions that can fall off the end.
+- [ ] **Loop scope consistency**: the analyzer treats a `for` body as sharing the enclosing
+      scope (matching existing examples), while C scopes the body. Decide whether to make
+      the analyzer reject post-loop use of body-only declarations or to change the
+      language rule.
+- [ ] **Module globals**: decide whether to support `module.global` access.
+- [ ] **Manifest builds**: `cyz new` writes `cyz.toml`, but there is no build command that
+      reads it yet.
+- [ ] **Raw `printf` safety**: `io.printf` with a plain string and extra arguments is a C
+      `printf` pass-through; consider validating or deprecating it.
+- [ ] **Warnings**: unused variables and other non-fatal lints are not implemented.
+- [ ] **Platform coverage**: broaden CI beyond Ubuntu and macOS if other targets are
+      supported.
+
+## Deferred / not applicable
+
+These features are **not specified** by the current language; implementing them would
+require a language design decision, parser changes, and new semantics. They are
+intentionally not implemented:
+
+- [ ] Structs, enums, unions, type aliases, generics, traits/interfaces.
+- [ ] Methods on user-defined types.
+- [ ] Pattern matching.
+- [ ] Exceptions / error handling.
+- [ ] `while`, `break`, `continue`, `switch`, `do`, ternary.
+- [ ] Operator overloading and user-defined literals.
 
 ## Future
-- [ ] Optimization passes or improved backend strategy.
-- [ ] Debug info/source mapping.
-- [ ] Package/module management and tooling ecosystem for `.cyz`.
+
+- [ ] Optimization passes or an improved backend strategy.
+- [ ] Richer debug information (DWARF mapping beyond `#line`).
+- [ ] Package/module management and tooling for `.cyz` projects.

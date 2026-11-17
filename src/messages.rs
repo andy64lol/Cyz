@@ -1,8 +1,47 @@
-//! Translation keys and user-facing messages.
+//! Translation keys and user-facing messages with runtime locale selection.
 //!
 //! All user-facing diagnostic, error, warning, and CLI strings are centralized here.
-//! Keys are stable identifiers; values can be localized by providing alternate catalogs.
+//! Keys are stable identifiers; values are localized through the catalogs below.
+//!
+//! Locale selection:
+//! - `CYZ_LANG` environment variable, or `--lang <code>` on the command line
+//! - supported locales: `en` (default), `es`
 #![allow(dead_code)]
+
+use std::sync::atomic::{AtomicU8, Ordering};
+
+const LOCALE_EN: u8 = 0;
+const LOCALE_ES: u8 = 1;
+
+static LOCALE: AtomicU8 = AtomicU8::new(LOCALE_EN);
+
+/// Locales supported by the built-in catalog.
+pub const LOCALES: &[&str] = &["en", "es"];
+
+/// Select the active locale. Returns an error message for unknown locales.
+pub fn set_locale(code: &str) -> Result<(), String> {
+    let normalized = code.trim().to_ascii_lowercase();
+    let code = normalized.split(['_', '-']).next().unwrap_or("");
+    let id = match code {
+        "en" => LOCALE_EN,
+        "es" => LOCALE_ES,
+        other => return Err(unknown_locale(other)),
+    };
+    LOCALE.store(id, Ordering::Relaxed);
+    Ok(())
+}
+
+/// The active locale code.
+pub fn current_locale() -> &'static str {
+    match LOCALE.load(Ordering::Relaxed) {
+        LOCALE_ES => "es",
+        _ => "en",
+    }
+}
+
+fn es() -> bool {
+    LOCALE.load(Ordering::Relaxed) == LOCALE_ES
+}
 
 pub mod keys {
     // CLI
@@ -11,11 +50,24 @@ pub mod keys {
     pub const CLI_OPT_C: &str = "cli.opt.c";
     pub const CLI_OPT_SHARED: &str = "cli.opt.shared";
     pub const CLI_OPT_EMIT_C: &str = "cli.opt.emit_c";
+    pub const CLI_OPT_HELP: &str = "cli.opt.help";
+    pub const CLI_OPT_VERSION: &str = "cli.opt.version";
+    pub const CLI_OPT_CC: &str = "cli.opt.cc";
+    pub const CLI_OPT_INCLUDE: &str = "cli.opt.include";
+    pub const CLI_OPT_LANG: &str = "cli.opt.lang";
+    pub const CLI_OPT_DEBUG: &str = "cli.opt.debug";
     pub const CLI_UNKNOWN_OPTION: &str = "cli.unknown_option";
+    pub const CLI_MISSING_ARG: &str = "cli.missing_arg";
+    pub const CLI_MULTIPLE_INPUTS: &str = "cli.multiple_inputs";
+    pub const CLI_NO_INPUT: &str = "cli.no_input";
     pub const CLI_FAILED_READ: &str = "cli.failed_read";
     pub const CLI_FAILED_WRITE: &str = "cli.failed_write";
     pub const CLI_FAILED_RUN_CC: &str = "cli.failed_run_cc";
     pub const CLI_WROTE: &str = "cli.wrote";
+    pub const CLI_UNKNOWN_LOCALE: &str = "cli.unknown_locale";
+    pub const CLI_NEW_USAGE: &str = "cli.new_usage";
+    pub const CLI_CREATED_PROJECT: &str = "cli.created_project";
+    pub const CLI_MANIFEST_MISSING: &str = "cli.manifest_missing";
 
     // Diagnostics
     pub const DIAG_ERROR: &str = "diag.error";
@@ -39,6 +91,8 @@ pub mod keys {
     // Codegen/includes
     pub const CG_COULD_NOT_FIND_INCLUDE: &str = "codegen.could_not_find_include";
     pub const CG_FAILED_READ: &str = "codegen.failed_read";
+    pub const CG_INCLUDE_CYCLE: &str = "codegen.include_cycle";
+    pub const CG_MODULE_NAME_COLLISION: &str = "codegen.module_name_collision";
 
     // Semantic
     pub const SEMA_DUPLICATE_GLOBAL: &str = "sema.duplicate_global";
@@ -82,83 +136,826 @@ pub mod keys {
     pub const SEMA_FUNC_ARITY: &str = "sema.func_arity";
     pub const SEMA_PTR_REF_SAME_SCOPE: &str = "sema.ptr_ref_same_scope";
     pub const SEMA_PTR_REF_NOT_MEANINGFULLY_USED: &str = "sema.ptr_ref_not_meaningfully_used";
+    pub const SEMA_INT_LITERAL_OUT_OF_RANGE: &str = "sema.int_literal_out_of_range";
+    pub const SEMA_UNSIGNED_LITERAL_NEGATIVE: &str = "sema.unsigned_literal_negative";
+    pub const SEMA_INDEX_TYPE: &str = "sema.index_type";
+    pub const SEMA_INDEX_NOT_INDEXABLE: &str = "sema.index_not_indexable";
+    pub const SEMA_UNREACHABLE_CODE: &str = "sema.unreachable_code";
+    pub const SEMA_ARRAY_ELEMENT_MIXED: &str = "sema.array_element_mixed";
+    pub const SEMA_DESTROY_NOT_ALL_PATHS: &str = "sema.destroy_not_all_paths";
+    pub const SEMA_PTR_REF_REDIRECT: &str = "sema.ptr_ref_redirect";
+    pub const SEMA_MODULE_UNKNOWN_MEMBER: &str = "sema.module_unknown_member";
+}
+
+// ---------------------------------------------------------------------------
+// Catalog helpers
+// ---------------------------------------------------------------------------
+
+fn unknown_locale(code: &str) -> String {
+    if es() {
+        format!(
+            "Idioma desconocido '{}'. Idiomas disponibles: {}",
+            code,
+            LOCALES.join(", ")
+        )
+    } else {
+        format!(
+            "Unknown locale '{}'. Available locales: {}",
+            code,
+            LOCALES.join(", ")
+        )
+    }
 }
 
 // --- CLI ---
-pub fn cli_usage() -> &'static str { "Usage: cyz <file.cyz> [options]" }
-pub fn cli_opt_o() -> &'static str { "  -o <file>      Output file (default: a.out, or <input>.o with -c, or <input>.so with -shared)" }
-pub fn cli_opt_c() -> &'static str { "  -c             Compile only, produce object file (.o)" }
-pub fn cli_opt_shared() -> &'static str { "  -shared        Produce shared library (.so)" }
-pub fn cli_opt_emit_c() -> &'static str { "  --emit-c       Emit generated C source and stop" }
-pub fn cli_unknown_option(opt: &str) -> String { format!("Unknown option: {}", opt) }
-pub fn cli_failed_read(path: &str, err: impl std::fmt::Display) -> String { format!("Failed to read '{}': {}", path, err) }
-pub fn cli_failed_write(path: &str, err: impl std::fmt::Display) -> String { format!("Failed to write '{}': {}", path, err) }
-pub fn cli_failed_run_cc(err: impl std::fmt::Display) -> String { format!("Failed to run C compiler: {}", err) }
-pub fn cli_wrote(path: &str) -> String { format!("Wrote {}", path) }
+
+pub fn cli_usage() -> &'static str {
+    if es() {
+        "Uso: cyz <archivo.cyz> [opciones]"
+    } else {
+        "Usage: cyz <file.cyz> [options]"
+    }
+}
+
+pub fn cli_opt_o() -> &'static str {
+    if es() {
+        "  -o <archivo>   Archivo de salida (por defecto: a.out, o <entrada>.o con -c, o <entrada>.so con -shared)"
+    } else {
+        "  -o <file>      Output file (default: a.out, or <input>.o with -c, or <input>.so with -shared)"
+    }
+}
+
+pub fn cli_opt_c() -> &'static str {
+    if es() {
+        "  -c             Solo compilar, generar objeto (.o)"
+    } else {
+        "  -c             Compile only, produce object file (.o)"
+    }
+}
+
+pub fn cli_opt_shared() -> &'static str {
+    if es() {
+        "  -shared        Generar biblioteca compartida (.so)"
+    } else {
+        "  -shared        Produce shared library (.so)"
+    }
+}
+
+pub fn cli_opt_emit_c() -> &'static str {
+    if es() {
+        "  --emit-c       Generar el C generado y detenerse"
+    } else {
+        "  --emit-c       Emit generated C source and stop"
+    }
+}
+
+pub fn cli_opt_help() -> &'static str {
+    if es() {
+        "  -h, --help     Mostrar esta ayuda"
+    } else {
+        "  -h, --help     Show this help"
+    }
+}
+
+pub fn cli_opt_version() -> &'static str {
+    if es() {
+        "  -V, --version  Mostrar la versión del compilador"
+    } else {
+        "  -V, --version  Show compiler version"
+    }
+}
+
+pub fn cli_opt_cc() -> &'static str {
+    if es() {
+        "  --cc <prog>    Compilador de C a usar (por defecto: $CYZ_CC o cc)"
+    } else {
+        "  --cc <prog>    C compiler to use (default: $CYZ_CC or cc)"
+    }
+}
+
+pub fn cli_opt_include() -> &'static str {
+    if es() {
+        "  -I <dir>       Añadir directorio de búsqueda de includes (repetible)"
+    } else {
+        "  -I <dir>       Add an include search directory (repeatable)"
+    }
+}
+
+pub fn cli_opt_lang() -> &'static str {
+    if es() {
+        "  --lang <code>  Idioma de los mensajes (en, es; por defecto: $CYZ_LANG o en)"
+    } else {
+        "  --lang <code>  Message locale (en, es; default: $CYZ_LANG or en)"
+    }
+}
+
+pub fn cli_opt_debug() -> &'static str {
+    if es() {
+        "  --debug        Emitir directivas #line para mapear el C a .cyz"
+    } else {
+        "  --debug        Emit #line directives mapping C back to .cyz"
+    }
+}
+
+pub fn cli_unknown_option(opt: &str) -> String {
+    if es() {
+        format!("Opción desconocida: {}", opt)
+    } else {
+        format!("Unknown option: {}", opt)
+    }
+}
+
+pub fn cli_missing_arg(opt: &str) -> String {
+    if es() {
+        format!("Falta un argumento para la opción {}", opt)
+    } else {
+        format!("Missing argument for option {}", opt)
+    }
+}
+
+pub fn cli_multiple_inputs(first: &str, extra: &str) -> String {
+    if es() {
+        format!("Se esperaba un solo archivo de entrada, pero se encontraron '{}' y '{}'", first, extra)
+    } else {
+        format!("Expected a single input file, but found '{}' and '{}'", first, extra)
+    }
+}
+
+pub fn cli_no_input() -> &'static str {
+    if es() {
+        "No se especificó ningún archivo de entrada"
+    } else {
+        "No input file specified"
+    }
+}
+
+pub fn cli_failed_read(path: &str, err: impl std::fmt::Display) -> String {
+    if es() {
+        format!("No se pudo leer '{}': {}", path, err)
+    } else {
+        format!("Failed to read '{}': {}", path, err)
+    }
+}
+
+pub fn cli_failed_write(path: &str, err: impl std::fmt::Display) -> String {
+    if es() {
+        format!("No se pudo escribir '{}': {}", path, err)
+    } else {
+        format!("Failed to write '{}': {}", path, err)
+    }
+}
+
+pub fn cli_failed_run_cc(err: impl std::fmt::Display) -> String {
+    if es() {
+        format!("No se pudo ejecutar el compilador de C: {}", err)
+    } else {
+        format!("Failed to run C compiler: {}", err)
+    }
+}
+
+pub fn cli_wrote(path: &str) -> String {
+    if es() {
+        format!("Escrito {}", path)
+    } else {
+        format!("Wrote {}", path)
+    }
+}
+
+pub fn cli_unknown_locale(code: &str) -> String {
+    unknown_locale(code)
+}
+
+pub fn cli_new_usage() -> &'static str {
+    if es() {
+        "Uso: cyz new <nombre-del-proyecto>"
+    } else {
+        "Usage: cyz new <project-name>"
+    }
+}
+
+pub fn cli_created_project(path: &str) -> String {
+    if es() {
+        format!("Proyecto creado en {}", path)
+    } else {
+        format!("Created project at {}", path)
+    }
+}
+
+pub fn cli_manifest_missing(path: &str) -> String {
+    if es() {
+        format!("No se encontró el manifiesto del proyecto: {}", path)
+    } else {
+        format!("Project manifest not found: {}", path)
+    }
+}
 
 // --- Diagnostics ---
-pub fn diag_error() -> &'static str { "error" }
-pub fn diag_note() -> &'static str { "note" }
+
+pub fn diag_error() -> &'static str {
+    if es() { "error" } else { "error" }
+}
+
+pub fn diag_note() -> &'static str {
+    if es() { "nota" } else { "note" }
+}
+
+pub fn diag_warning() -> &'static str {
+    if es() { "aviso" } else { "warning" }
+}
 
 // --- Lexer ---
-pub fn lex_unterminated_block_comment() -> &'static str { "Unterminated block comment" }
-pub fn lex_unterminated_string() -> &'static str { "Unterminated string literal" }
-pub fn lex_unterminated_char() -> &'static str { "Unterminated char literal" }
-pub fn lex_unexpected_char(ch: char) -> String { format!("Unexpected character '{}'", ch) }
+
+pub fn lex_unterminated_block_comment() -> &'static str {
+    if es() {
+        "Comentario de bloque sin cerrar"
+    } else {
+        "Unterminated block comment"
+    }
+}
+
+pub fn lex_unterminated_string() -> &'static str {
+    if es() {
+        "Cadena de texto sin cerrar"
+    } else {
+        "Unterminated string literal"
+    }
+}
+
+pub fn lex_unterminated_char() -> &'static str {
+    if es() {
+        "Literal de carácter sin cerrar"
+    } else {
+        "Unterminated char literal"
+    }
+}
+
+pub fn lex_unexpected_char(ch: char) -> String {
+    if es() {
+        format!("Carácter inesperado '{}'", ch)
+    } else {
+        format!("Unexpected character '{}'", ch)
+    }
+}
 
 // --- Parser ---
-pub fn parse_expected(expected: &str, got: &str) -> String { format!("Expected {}, got {}", expected, got) }
-pub fn parse_expected_ident(got: &str) -> String { format!("Expected identifier, got {}", got) }
-pub fn parse_unexpected_in_include(got: &str) -> String { format!("Unexpected in include: {}", got) }
-pub fn parse_expected_type(got: &str) -> String { format!("Expected type, got {}", got) }
-pub fn parse_unexpected_token_expr(got: &str) -> String { format!("Unexpected token in expression: {}", got) }
-pub fn parse_bad_int(s: &str) -> String { format!("bad int {}", s) }
-pub fn parse_bad_float(s: &str) -> String { format!("bad float {}", s) }
+
+pub fn parse_expected(expected: &str, got: &str) -> String {
+    if es() {
+        format!("Se esperaba {}, se obtuvo {}", expected, got)
+    } else {
+        format!("Expected {}, got {}", expected, got)
+    }
+}
+
+pub fn parse_expected_ident(got: &str) -> String {
+    if es() {
+        format!("Se esperaba un identificador, se obtuvo {}", got)
+    } else {
+        format!("Expected identifier, got {}", got)
+    }
+}
+
+pub fn parse_unexpected_in_include(got: &str) -> String {
+    if es() {
+        format!("Inesperado en include: {}", got)
+    } else {
+        format!("Unexpected in include: {}", got)
+    }
+}
+
+pub fn parse_expected_type(got: &str) -> String {
+    if es() {
+        format!("Se esperaba un tipo, se obtuvo {}", got)
+    } else {
+        format!("Expected type, got {}", got)
+    }
+}
+
+pub fn parse_unexpected_token_expr(got: &str) -> String {
+    if es() {
+        format!("Token inesperado en expresión: {}", got)
+    } else {
+        format!("Unexpected token in expression: {}", got)
+    }
+}
+
+pub fn parse_bad_int(s: &str) -> String {
+    if es() {
+        format!("entero inválido {}", s)
+    } else {
+        format!("bad int {}", s)
+    }
+}
+
+pub fn parse_bad_float(s: &str) -> String {
+    if es() {
+        format!("flotante inválido {}", s)
+    } else {
+        format!("bad float {}", s)
+    }
+}
 
 // --- Codegen/includes ---
-pub fn codegen_could_not_find_include(name: &str) -> String { format!("Could not find included file: {}", name) }
-pub fn codegen_failed_read(name: &str, err: impl std::fmt::Display) -> String { format!("Failed to read {}: {}", name, err) }
+
+pub fn codegen_could_not_find_include(name: &str) -> String {
+    if es() {
+        format!("No se encontró el archivo incluido: {}", name)
+    } else {
+        format!("Could not find included file: {}", name)
+    }
+}
+
+pub fn codegen_failed_read(name: &str, err: impl std::fmt::Display) -> String {
+    if es() {
+        format!("No se pudo leer {}: {}", name, err)
+    } else {
+        format!("Failed to read {}: {}", name, err)
+    }
+}
+
+pub fn codegen_include_cycle(chain: &str) -> String {
+    if es() {
+        format!("Ciclo de includes detectado: {}", chain)
+    } else {
+        format!("Include cycle detected: {}", chain)
+    }
+}
+
+pub fn codegen_module_name_collision(a: &str, b: &str) -> String {
+    if es() {
+        format!("Colisión de nombres entre módulos: '{}' y '{}'", a, b)
+    } else {
+        format!("Module name collision between '{}' and '{}'", a, b)
+    }
+}
 
 // --- Semantic ---
-pub fn sema_duplicate_global(name: &str) -> String { format!("Duplicate global declaration '{}'", name) }
-pub fn sema_duplicate_scope(name: &str) -> String { format!("Duplicate declaration '{}' in the same scope", name) }
-pub fn sema_duplicate_decl(name: &str) -> String { format!("Duplicate declaration '{}'", name) }
-pub fn sema_must_destroy(kind: &str, name: &str) -> String { format!("{} '{}' must be explicitly destroyed before leaving scope", kind, name) }
-pub fn sema_declared_here(filename: &str, line: usize, col: usize) -> String { format!("Declared here: {}:{}:{}", filename, line, col) }
-pub fn sema_type_mismatch(ctx: &str, expected: &str, got: &str) -> String { format!("Type mismatch in {}: expected {}, got {}", ctx, expected, got) }
-pub fn sema_no_implicit_conversions() -> &'static str { "Cyz requires exact static types with no implicit conversions" }
-pub fn sema_missing_return(expected: &str) -> String { format!("Missing return value, expected {}", expected) }
-pub fn sema_return_outside_function() -> &'static str { "Return statement outside of function" }
-pub fn sema_invalid_ptr_ref_target_type(name: &str, target_ty: &str, declared_ty: &str) -> String { format!("Pointer/reference target type mismatch: target '{}' has type {}, but {} was specified", name, target_ty, declared_ty) }
-pub fn sema_invalid_ptr_ref_target(name: &str) -> String { format!("Invalid pointer/reference target '{}'", name) }
-pub fn sema_invalid_ptr_ref_target_note() -> &'static str { "Target must be an accessible variable in scope" }
-pub fn sema_invalid_ptr_ref_target_expect_ident() -> &'static str { "Invalid pointer/reference target: expected a variable identifier" }
-pub fn sema_cannot_destroy_outside_scope(kind: &str, name: &str) -> String { format!("Cannot destroy {} '{}' outside of a scope", kind, name) }
-pub fn sema_cannot_destroy_not_found(kind: &str, name: &str) -> String { format!("Cannot destroy {} '{}': not found in current scope or not accessible", kind, name) }
-pub fn sema_unptr_type_mismatch(name: &str, actual: &str, specified: &str) -> String { format!("unptr type mismatch for '{}': pointer has type {}, unptr specifies {}", name, actual, specified) }
-pub fn sema_unptr_target_mismatch(name: &str, expected: &str, got: &str) -> String { format!("unptr target mismatch for '{}': expected target '{}', got '{}'", name, expected, got) }
-pub fn sema_unptr_target_expect_ident() -> &'static str { "unptr target must be the original variable identifier" }
-pub fn sema_ptr_already_destroyed(name: &str) -> String { format!("Pointer '{}' is already destroyed", name) }
-pub fn sema_unref_type_mismatch(name: &str, actual: &str, specified: &str) -> String { format!("unref type mismatch for '{}': reference has type {}, unref specifies {}", name, actual, specified) }
-pub fn sema_unref_target_mismatch(name: &str, expected: &str, got: &str) -> String { format!("unref target mismatch for '{}': expected target '{}', got '{}'", name, expected, got) }
-pub fn sema_unref_target_expect_ident() -> &'static str { "unref target must be the original variable identifier" }
-pub fn sema_ref_already_destroyed(name: &str) -> String { format!("Reference '{}' is already destroyed", name) }
-pub fn sema_wrong_destroy_use_unptr(name: &str) -> String { format!("'{}' is a pointer; use unptr to destroy it", name) }
-pub fn sema_wrong_destroy_use_unref(name: &str) -> String { format!("'{}' is a reference; use unref to destroy it", name) }
-pub fn sema_not_a_pointer_or_ref(name: &str, kind: &str) -> String { format!("'{}' is not a {}", name, kind) }
-pub fn sema_var_not_accessible_nested(name: &str) -> String { format!("Variable '{}' is not accessible from nested scopes", name) }
-pub fn sema_var_not_accessible_nested_note() -> &'static str { "In Cyz, ordinary variables declared in an outer scope cannot be accessed from inner/nested scopes; use 'global' for global visibility" }
-pub fn sema_undefined_var(name: &str) -> String { format!("Undefined variable '{}'", name) }
-pub fn sema_used_before_assignment(name: &str) -> String { format!("Variable '{}' may be used before assignment", name) }
-pub fn sema_invalid_cast(from: &str, to: &str) -> String { format!("Invalid cast from {} to {}", from, to) }
-pub fn sema_cannot_assign_const(name: &str) -> String { format!("Cannot assign to const variable '{}'", name) }
-pub fn sema_invalid_assign_target() -> &'static str { "Invalid assignment target" }
-pub fn sema_arith_type_mismatch(lt: &str, rt: &str) -> String { format!("Arithmetic operands must have the same numeric type, got {} and {}", lt, rt) }
-pub fn sema_cmp_type_mismatch(lt: &str, rt: &str) -> String { format!("Comparison operands must have the same type, got {} and {}", lt, rt) }
-pub fn sema_logical_bool_required() -> &'static str { "Logical operators require bool operands" }
-pub fn sema_neg_numeric_required() -> &'static str { "Negation requires a numeric operand" }
-pub fn sema_not_bool_required() -> &'static str { "Logical not requires a bool operand" }
-pub fn sema_func_arity(name: &str, expected: usize, got: usize) -> String { format!("Function '{}' expects {} arguments, got {}", name, expected, got) }
 
-pub fn sema_ptr_ref_same_scope(kind: &str, name: &str, target: &str) -> String { format!("{} '{}' must exist in the exact same scope as its target '{}'", kind, name, target) }
-pub fn sema_ptr_ref_not_meaningfully_used(kind: &str, name: &str) -> String { format!("{} '{}' must be meaningfully used", kind, name) }
+pub fn sema_duplicate_global(name: &str) -> String {
+    if es() {
+        format!("Declaración global duplicada '{}'", name)
+    } else {
+        format!("Duplicate global declaration '{}'", name)
+    }
+}
+
+pub fn sema_duplicate_scope(name: &str) -> String {
+    if es() {
+        format!("Declaración duplicada '{}' en el mismo ámbito", name)
+    } else {
+        format!("Duplicate declaration '{}' in the same scope", name)
+    }
+}
+
+pub fn sema_duplicate_decl(name: &str) -> String {
+    if es() {
+        format!("Declaración duplicada '{}'", name)
+    } else {
+        format!("Duplicate declaration '{}'", name)
+    }
+}
+
+pub fn sema_must_destroy(kind: &str, name: &str) -> String {
+    if es() {
+        format!("{} '{}' debe destruirse explícitamente antes de salir del ámbito", kind, name)
+    } else {
+        format!("{} '{}' must be explicitly destroyed before leaving scope", kind, name)
+    }
+}
+
+pub fn sema_declared_here(filename: &str, line: usize, col: usize) -> String {
+    if es() {
+        format!("Declarado aquí: {}:{}:{}", filename, line, col)
+    } else {
+        format!("Declared here: {}:{}:{}", filename, line, col)
+    }
+}
+
+pub fn sema_type_mismatch(ctx: &str, expected: &str, got: &str) -> String {
+    if es() {
+        format!("Tipo incompatible en {}: se esperaba {}, se obtuvo {}", ctx, expected, got)
+    } else {
+        format!("Type mismatch in {}: expected {}, got {}", ctx, expected, got)
+    }
+}
+
+pub fn sema_no_implicit_conversions() -> &'static str {
+    if es() {
+        "Cyz requiere tipos estáticos exactos sin conversiones implícitas"
+    } else {
+        "Cyz requires exact static types with no implicit conversions"
+    }
+}
+
+pub fn sema_missing_return(expected: &str) -> String {
+    if es() {
+        format!("Falta el valor de retorno, se esperaba {}", expected)
+    } else {
+        format!("Missing return value, expected {}", expected)
+    }
+}
+
+pub fn sema_return_outside_function() -> &'static str {
+    if es() {
+        "Sentencia return fuera de una función"
+    } else {
+        "Return statement outside of function"
+    }
+}
+
+pub fn sema_invalid_ptr_ref_target_type(name: &str, target_ty: &str, declared_ty: &str) -> String {
+    if es() {
+        format!("Tipo de destino de puntero/referencia incompatible: el destino '{}' tiene tipo {}, pero se especificó {}", name, target_ty, declared_ty)
+    } else {
+        format!("Pointer/reference target type mismatch: target '{}' has type {}, but {} was specified", name, target_ty, declared_ty)
+    }
+}
+
+pub fn sema_invalid_ptr_ref_target(name: &str) -> String {
+    if es() {
+        format!("Destino de puntero/referencia inválido '{}'", name)
+    } else {
+        format!("Invalid pointer/reference target '{}'", name)
+    }
+}
+
+pub fn sema_invalid_ptr_ref_target_note() -> &'static str {
+    if es() {
+        "El destino debe ser una variable accesible en el ámbito y del mismo ámbito"
+    } else {
+        "Target must be an accessible variable in scope"
+    }
+}
+
+pub fn sema_invalid_ptr_ref_target_expect_ident() -> &'static str {
+    if es() {
+        "Destino de puntero/referencia inválido: se esperaba un identificador de variable"
+    } else {
+        "Invalid pointer/reference target: expected a variable identifier"
+    }
+}
+
+pub fn sema_cannot_destroy_outside_scope(kind: &str, name: &str) -> String {
+    if es() {
+        format!("No se puede destruir {} '{}' fuera de un ámbito", kind, name)
+    } else {
+        format!("Cannot destroy {} '{}' outside of a scope", kind, name)
+    }
+}
+
+pub fn sema_cannot_destroy_not_found(kind: &str, name: &str) -> String {
+    if es() {
+        format!("No se puede destruir {} '{}': no se encontró en el ámbito actual o no es accesible", kind, name)
+    } else {
+        format!("Cannot destroy {} '{}': not found in current scope or not accessible", kind, name)
+    }
+}
+
+pub fn sema_unptr_type_mismatch(name: &str, actual: &str, specified: &str) -> String {
+    if es() {
+        format!("Tipo incompatible en unptr para '{}': el puntero tiene tipo {}, unptr especifica {}", name, actual, specified)
+    } else {
+        format!("unptr type mismatch for '{}': pointer has type {}, unptr specifies {}", name, actual, specified)
+    }
+}
+
+pub fn sema_unptr_target_mismatch(name: &str, expected: &str, got: &str) -> String {
+    if es() {
+        format!("Destino incompatible en unptr para '{}': se esperaba '{}', se obtuvo '{}'", name, expected, got)
+    } else {
+        format!("unptr target mismatch for '{}': expected target '{}', got '{}'", name, expected, got)
+    }
+}
+
+pub fn sema_unptr_target_expect_ident() -> &'static str {
+    if es() {
+        "El destino de unptr debe ser el identificador de variable original"
+    } else {
+        "unptr target must be the original variable identifier"
+    }
+}
+
+pub fn sema_ptr_already_destroyed(name: &str) -> String {
+    if es() {
+        format!("El puntero '{}' ya fue destruido", name)
+    } else {
+        format!("Pointer '{}' is already destroyed", name)
+    }
+}
+
+pub fn sema_unref_type_mismatch(name: &str, actual: &str, specified: &str) -> String {
+    if es() {
+        format!("Tipo incompatible en unref para '{}': la referencia tiene tipo {}, unref especifica {}", name, actual, specified)
+    } else {
+        format!("unref type mismatch for '{}': reference has type {}, unref specifies {}", name, actual, specified)
+    }
+}
+
+pub fn sema_unref_target_mismatch(name: &str, expected: &str, got: &str) -> String {
+    if es() {
+        format!("Destino incompatible en unref para '{}': se esperaba '{}', se obtuvo '{}'", name, expected, got)
+    } else {
+        format!("unref target mismatch for '{}': expected target '{}', got '{}'", name, expected, got)
+    }
+}
+
+pub fn sema_unref_target_expect_ident() -> &'static str {
+    if es() {
+        "El destino de unref debe ser el identificador de variable original"
+    } else {
+        "unref target must be the original variable identifier"
+    }
+}
+
+pub fn sema_ref_already_destroyed(name: &str) -> String {
+    if es() {
+        format!("La referencia '{}' ya fue destruida", name)
+    } else {
+        format!("Reference '{}' is already destroyed", name)
+    }
+}
+
+pub fn sema_wrong_destroy_use_unptr(name: &str) -> String {
+    if es() {
+        format!("'{}' es un puntero; use unptr para destruirlo", name)
+    } else {
+        format!("'{}' is a pointer; use unptr to destroy it", name)
+    }
+}
+
+pub fn sema_wrong_destroy_use_unref(name: &str) -> String {
+    if es() {
+        format!("'{}' es una referencia; use unref para destruirla", name)
+    } else {
+        format!("'{}' is a reference; use unref to destroy it", name)
+    }
+}
+
+pub fn sema_not_a_pointer_or_ref(name: &str, kind: &str) -> String {
+    if es() {
+        format!("'{}' no es un {}", name, kind)
+    } else {
+        format!("'{}' is not a {}", name, kind)
+    }
+}
+
+pub fn sema_var_not_accessible_nested(name: &str) -> String {
+    if es() {
+        format!("La variable '{}' no es accesible desde ámbitos anidados", name)
+    } else {
+        format!("Variable '{}' is not accessible from nested scopes", name)
+    }
+}
+
+pub fn sema_var_not_accessible_nested_note() -> &'static str {
+    if es() {
+        "En Cyz, las variables ordinarias declaradas en un ámbito externo no pueden accederse desde ámbitos internos/anidados; use 'global' para visibilidad global"
+    } else {
+        "In Cyz, ordinary variables declared in an outer scope cannot be accessed from inner/nested scopes; use 'global' for global visibility"
+    }
+}
+
+pub fn sema_undefined_var(name: &str) -> String {
+    if es() {
+        format!("Variable no definida '{}'", name)
+    } else {
+        format!("Undefined variable '{}'", name)
+    }
+}
+
+pub fn sema_used_before_assignment(name: &str) -> String {
+    if es() {
+        format!("La variable '{}' puede usarse antes de asignarse", name)
+    } else {
+        format!("Variable '{}' may be used before assignment", name)
+    }
+}
+
+pub fn sema_invalid_cast(from: &str, to: &str) -> String {
+    if es() {
+        format!("Conversión inválida de {} a {}", from, to)
+    } else {
+        format!("Invalid cast from {} to {}", from, to)
+    }
+}
+
+pub fn sema_cannot_assign_const(name: &str) -> String {
+    if es() {
+        format!("No se puede asignar a la variable constante '{}'", name)
+    } else {
+        format!("Cannot assign to const variable '{}'", name)
+    }
+}
+
+pub fn sema_invalid_assign_target() -> &'static str {
+    if es() {
+        "Destino de asignación inválido"
+    } else {
+        "Invalid assignment target"
+    }
+}
+
+pub fn sema_arith_type_mismatch(lt: &str, rt: &str) -> String {
+    if es() {
+        format!("Los operandos aritméticos deben tener el mismo tipo numérico, se obtuvo {} y {}", lt, rt)
+    } else {
+        format!("Arithmetic operands must have the same numeric type, got {} and {}", lt, rt)
+    }
+}
+
+pub fn sema_cmp_type_mismatch(lt: &str, rt: &str) -> String {
+    if es() {
+        format!("Los operandos de comparación deben tener el mismo tipo, se obtuvo {} y {}", lt, rt)
+    } else {
+        format!("Comparison operands must have the same type, got {} and {}", lt, rt)
+    }
+}
+
+pub fn sema_logical_bool_required() -> &'static str {
+    if es() {
+        "Los operadores lógicos requieren operandos bool"
+    } else {
+        "Logical operators require bool operands"
+    }
+}
+
+pub fn sema_neg_numeric_required() -> &'static str {
+    if es() {
+        "La negación requiere un operando numérico"
+    } else {
+        "Negation requires a numeric operand"
+    }
+}
+
+pub fn sema_not_bool_required() -> &'static str {
+    if es() {
+        "La negación lógica requiere un operando bool"
+    } else {
+        "Logical not requires a bool operand"
+    }
+}
+
+pub fn sema_func_arity(name: &str, expected: usize, got: usize) -> String {
+    if es() {
+        format!("La función '{}' espera {} argumentos, se obtuvieron {}", name, expected, got)
+    } else {
+        format!("Function '{}' expects {} arguments, got {}", name, expected, got)
+    }
+}
+
+pub fn sema_ptr_ref_same_scope(kind: &str, name: &str, target: &str) -> String {
+    if es() {
+        format!("{} '{}' debe existir en el mismo ámbito exacto que su destino '{}'", kind, name, target)
+    } else {
+        format!("{} '{}' must exist in the exact same scope as its target '{}'", kind, name, target)
+    }
+}
+
+pub fn sema_ptr_ref_not_meaningfully_used(kind: &str, name: &str) -> String {
+    if es() {
+        format!("{} '{}' debe usarse de forma significativa", kind, name)
+    } else {
+        format!("{} '{}' must be meaningfully used", kind, name)
+    }
+}
+
+pub fn sema_int_literal_out_of_range(lit: &str, ty: &str) -> String {
+    if es() {
+        format!("El literal entero {} no cabe en el tipo {}", lit, ty)
+    } else {
+        format!("Integer literal {} does not fit in type {}", lit, ty)
+    }
+}
+
+pub fn sema_unsigned_literal_negative(lit: &str, ty: &str) -> String {
+    if es() {
+        format!("El literal {} no puede ser negativo para el tipo sin signo {}", lit, ty)
+    } else {
+        format!("Literal {} cannot be negative for unsigned type {}", lit, ty)
+    }
+}
+
+pub fn sema_index_type(found: &str) -> String {
+    if es() {
+        format!("El índice debe ser un entero, se obtuvo {}", found)
+    } else {
+        format!("Index must be an integer, got {}", found)
+    }
+}
+
+pub fn sema_index_not_indexable(found: &str) -> String {
+    if es() {
+        format!("El tipo {} no se puede indexar", found)
+    } else {
+        format!("Type {} cannot be indexed", found)
+    }
+}
+
+pub fn sema_unreachable_code() -> &'static str {
+    if es() {
+        "Código inalcanzable"
+    } else {
+        "Unreachable code"
+    }
+}
+
+pub fn sema_array_element_mixed(expected: &str, got: &str) -> String {
+    if es() {
+        format!("Elemento de array incompatible: se esperaba {}, se obtuvo {}", expected, got)
+    } else {
+        format!("Array element type mismatch: expected {}, got {}", expected, got)
+    }
+}
+
+pub fn sema_destroy_not_all_paths(kind: &str, name: &str) -> String {
+    if es() {
+        format!("{} '{}' debe destruirse explícitamente en todos los caminos de control antes de salir del ámbito", kind, name)
+    } else {
+        format!("{} '{}' must be explicitly destroyed on all control-flow paths before leaving scope", kind, name)
+    }
+}
+
+pub fn sema_ptr_ref_redirect(name: &str) -> String {
+    if es() {
+        format!("No se puede redirigir '{}' a otro destino; destruya y cree uno nuevo", name)
+    } else {
+        format!("Cannot redirect '{}' to another target; destroy it and create a new one", name)
+    }
+}
+
+pub fn sema_module_unknown_member(module: &str, member: &str) -> String {
+    if es() {
+        format!("Miembro desconocido '{}' en el módulo '{}'", member, module)
+    } else {
+        format!("Unknown member '{}' in module '{}'", member, module)
+    }
+}
+
+pub fn sema_member_unknown(field: &str) -> String {
+    if es() {
+        format!("Miembro no compatible '{}'", field)
+    } else {
+        format!("Unsupported member '{}'", field)
+    }
+}
+
+pub fn sema_undefined_function(name: &str) -> String {
+    if es() {
+        format!("Función no definida '{}'", name)
+    } else {
+        format!("Undefined function '{}'", name)
+    }
+}
+
+pub fn sema_unreachable_code_note() -> &'static str {
+    if es() {
+        "Este código nunca se ejecutará; se omite el análisis posterior"
+    } else {
+        "This code will never execute; further analysis of it is skipped"
+    }
+}
+
+// --- CLI extras ---
+
+pub fn cli_about(version: &str) -> String {
+    if es() {
+        format!("Compilador Cyz {}", version)
+    } else {
+        format!("Cyz compiler {}", version)
+    }
+}
+
+pub fn cli_version(version: &str) -> String {
+    if es() {
+        format!("cyz {}", version)
+    } else {
+        format!("cyz {}", version)
+    }
+}
+
+pub fn cli_conflicting_flags(a: &str, b: &str) -> String {
+    if es() {
+        format!("Las opciones {} y {} no se pueden usar juntas", a, b)
+    } else {
+        format!("Options {} and {} cannot be used together", a, b)
+    }
+}
+
+pub fn cli_note_run_help() -> &'static str {
+    if es() {
+        "Use 'cyz --help' para más información"
+    } else {
+        "Run 'cyz --help' for more information"
+    }
+}
+
+// --- Runtime ---
+
+/// Message emitted by generated C code when an array index is out of bounds.
+pub fn runtime_bounds_error() -> &'static str {
+    if es() {
+        "Índice de array fuera de rango"
+    } else {
+        "Array index out of bounds"
+    }
+}

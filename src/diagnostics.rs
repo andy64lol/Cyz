@@ -66,3 +66,17 @@ pub fn render_error(filename: &str, source: &str, span: Option<Span>, message: &
     let d = Diagnostic { filename: filename.to_string(), span, message: message.to_string(), note: note.map(|s| s.to_string()) };
     d.render(source)
 }
+
+pub fn render_warning(filename: &str, source: &str, span: Option<Span>, message: &str, note: Option<&str>) -> String {
+    let loc = if let Some(span) = span {
+        let (line, col) = line_col(source, span.start);
+        format!("{}:{}:{}: ", filename, line, col)
+    } else {
+        format!("{}: ", filename)
+    };
+    let mut out = format!("{}{}: {}", loc, crate::messages::diag_warning(), message);
+    if let Some(note) = note {
+        out.push_str(&format!("\n  {}: {}", crate::messages::diag_note(), note));
+    }
+    out
+}

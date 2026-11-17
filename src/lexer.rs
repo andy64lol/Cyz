@@ -180,3 +180,51 @@ pub fn lex(input: &str) -> Result<Vec<SpannedToken>, (String, Option<Span>)> {
     Ok(toks)
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kinds(src: &str) -> Vec<TokenKind> {
+        lex(src).unwrap().into_iter().map(|t| t.kind).collect()
+    }
+
+    #[test]
+    fn lexes_keywords_identifiers_and_numbers() {
+        let k = kinds("global int32 x = 1_000;\nfloat64 y = 3.5;");
+        assert_eq!(k[0], TokenKind::Global);
+        assert_eq!(k[1], TokenKind::Int32);
+        assert_eq!(k[2], TokenKind::Ident("x".into()));
+        assert_eq!(k[3], TokenKind::Eq);
+        assert_eq!(k[4], TokenKind::Int("1000".into()));
+        assert!(k.contains(&TokenKind::Float("3.5".into())));
+    }
+
+    #[test]
+    fn skips_line_and_block_comments() {
+        let k = kinds("// line\nint32 /* block */ x;");
+        assert_eq!(k[0], TokenKind::Int32);
+        assert_eq!(k[1], TokenKind::Ident("x".into()));
+    }
+
+    #[test]
+    fn lexes_string_interpolation_text_and_char() {
+        let k = kinds("\"hello {name}\" 'a'");
+        assert_eq!(k[0], TokenKind::Str("hello {name}".into()));
+        assert_eq!(k[1], TokenKind::Char('a'));
+    }
+
+    #[test]
+    fn reports_unterminated_constructs() {
+        assert!(lex("/* nope").is_err());
+        assert!(lex("\"nope").is_err());
+        assert!(lex("'a").is_err());
+    }
+
+    #[test]
+    fn tracks_spans() {
+        let toks = lex("int32 x;").unwrap();
+        assert_eq!(toks[0].span.start, 0);
+        assert_eq!(toks[1].span.start, 6);
+    }
+}

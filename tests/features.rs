@@ -1,0 +1,401 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+fn cyz_bin() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_cyz"))
+}
+
+fn tmp_dir(name: &str) -> PathBuf {
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("cyz_feat_{}_{}_{}", name, std::process::id(), nanos));
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn write(dir: &Path, name: &str, source: &str) -> PathBuf {
+    let path = dir.join(name);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).unwrap();
+    }
+    fs::write(&path, source).unwrap();
+    path
+}
+
+fn run(args: &[&str], cwd: &Path) -> Output {
+    Command::new(cyz_bin()).args(args).current_dir(cwd).output().expect("failed to run cyz")
+}
+
+fn compile(src: &str, name: &str) -> (PathBuf, Output) {
+    let dir = tmp_dir(name);
+    let file = write(&dir, "test.cyz", src);
+    let out = dir.join("a.out");
+    let output = Command::new(cyz_bin())
+        .arg(&file)
+        .arg("-o")
+        .arg(&out)
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    (out, output)
+}
+
+fn compile_ok(src: &str, name: &str) -> PathBuf {
+    let (out, output) = compile(src, name);
+    assert!(
+        output.status.success(),
+        "expected success, got {:?}\nstdout: {}\nstderr: {}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    out
+}
+
+fn compile_err(src: &str, name: &str, expected: &[&str]) -> String {
+    let (_out, output) = compile(src, name);
+    assert!(
+        !output.status.success(),
+        "expected failure but compilation succeeded\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+    for e in expected {
+        assert!(stderr.contains(e), "expected stderr to contain {:?}, got:\n{}", e, stderr);
+    }
+    stderr
+}
+
+fn run_binary(path: &Path, stdin: Option<&str>) -> Output {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut cmd = Command::new(path);
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::piped());
+    let mut child = cmd.spawn().unwrap();
+    if let Some(input) = stdin {
+        child.stdin.as_mut().unwrap().write_all(input.as_bytes()).unwrap();
+    }
+    drop(child.stdin.take());
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn arrays_have_length_bounds_and_runtime_printing() {
+    let bin = compile_ok(
+        r#"
+include io;
+arr[int32] getScores() {
+    return [10, 20, 30];
+}
+int main() {
+    arr[int32] scores = [1, 2, 3];
+    io.printf("{}\n", scores.len);
+    io.printf("{}\n", scores);
+    scores[1] = 42;
+    io.printf("{}\n", scores);
+    io.printf("{}\n", getScores());
+    arr[arr[int32]] nested = [scores, getScores()];
+    io.printf("{}\n", nested);
+    io.printf("{}\n", nested[1].len);
+    return 0;
+}
+"#,
+        "arrays",
+    );
+    let out = run_binary(&bin, None);
+    assert!(out.status.success(), "runtime failed: {}", String::from_utf8_lossy(&out.stderr));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(stdout, "3\n[1, 2, 3]\n[1, 42, 3]\n[10, 20, 30]\n[[1, 42, 3], [10, 20, 30]]\n3\n");
+}
+
+#[test]
+fn arrays_can_be_passed_to_functions() {
+    let bin = compile_ok(
+        r#"
+include io;
+void show(arr[int32] values) {
+    io.printf("{}:{}\n", values.len, values);
+}
+int main() {
+    arr[int32] values = [7, 8];
+    show(values);
+    return 0;
+}
+"#,
+        "array_param",
+    );
+    let out = run_binary(&bin, None);
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "2:[7, 8]\n");
+}
+
+#[test]
+fn array_bounds_are_checked_at_runtime() {
+    let bin = compile_ok(
+        r#"
+include io;
+int main() {
+    arr[int32] values = [1];
+    io.printf("{}\n", values[5]);
+    return 0;
+}
+"#,
+        "array_bounds",
+    );
+    let out = run_binary(&bin, None);
+    assert!(!out.status.success(), "out-of-bounds access should fail");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("out of bounds"), "got: {}", stderr);
+}
+
+#[test]
+fn literal_ranges_are_checked() {
+    compile_err("int main() { int8 x = 300; return 0; }", "lit_range", &["does not fit", "Int8"]);
+    compile_err("int main() { int32 x = 3000000000; return 0; }", "lit_range2", &["does not fit", "Int32"]);
+    compile_err("int main() { uint8 x = -1; return 0; }", "lit_unsigned", &["cannot be negative", "Uint8"]);
+}
+
+#[test]
+fn index_types_are_checked() {
+    compile_err(
+        r#"int main() {
+    arr[int32] values = [1];
+    string key = "x";
+    int32 v = values[key];
+    return 0;
+}"#,
+        "index_type",
+        &["Index must be an integer"],
+    );
+    compile_err(
+        r#"int main() {
+    int32 value = 1;
+    int32 v = value[0];
+    return 0;
+}"#,
+        "index_not_indexable",
+        &["cannot be indexed"],
+    );
+}
+
+#[test]
+fn definite_assignment_is_path_sensitive() {
+    compile_ok(
+        r#"
+global int32 g;
+int main() {
+    if (true) { g = 1; } else { g = 2; }
+    int32 y = g;
+    return 0;
+}
+"#,
+        "def_assign_paths_ok",
+    );
+    compile_err(
+        r#"
+global int32 g;
+int main() {
+    if (false) { g = 1; }
+    int32 y = g;
+    return 0;
+}
+"#,
+        "def_assign_paths_bad",
+        &["used before assignment"],
+    );
+}
+
+#[test]
+fn destruction_is_checked_on_return_paths() {
+    compile_err(
+        r#"
+int main() {
+    int32 x = 1;
+    ptr int32 p -> x;
+    if (x == 1) {
+        return 0;
+    }
+    io.printf("{p}");
+    unptr int32 p -> x;
+    return 0;
+}
+"#,
+        "destroy_return_path",
+        &["must be explicitly destroyed"],
+    );
+}
+
+#[test]
+fn include_cycles_are_reported() {
+    let dir = tmp_dir("include_cycle");
+    write(
+        &dir,
+        "a.cyz",
+        "include b.cyz;\nexport fa;\nint fa() { return 1; }\n",
+    );
+    write(
+        &dir,
+        "b.cyz",
+        "include a.cyz;\nexport fb;\nint fb() { return 2; }\n",
+    );
+    let main = write(&dir, "main.cyz", "include a.cyz;\nint main() { return a.fa(); }\n");
+    let out = Command::new(cyz_bin())
+        .arg(&main)
+        .arg("-o")
+        .arg(dir.join("a.out"))
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("Include cycle detected"), "got: {}", stderr);
+}
+
+#[test]
+fn modules_export_only_named_functions() {
+    let dir = tmp_dir("modules");
+    write(
+        &dir,
+        "math.cyz",
+        "export add;\nint hidden() { return 40; }\nint add(int32 a, int32 b) { return a + b + hidden(); }\n",
+    );
+    let good = write(
+        &dir,
+        "good.cyz",
+        "include math.cyz;\nint main() { return math.add(1, 1); }\n",
+    );
+    let out = Command::new(cyz_bin())
+        .arg(&good)
+        .arg("-o")
+        .arg(dir.join("good"))
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "module build failed: {}", String::from_utf8_lossy(&out.stderr));
+    let run = Command::new(dir.join("good")).status().unwrap();
+    assert_eq!(run.code(), Some(42));
+
+    let bad = write(
+        &dir,
+        "bad.cyz",
+        "include math.cyz;\nint main() { return math.hidden(); }\n",
+    );
+    let out = Command::new(cyz_bin())
+        .arg(&bad)
+        .arg("-o")
+        .arg(dir.join("bad"))
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Unknown member 'hidden'"));
+}
+
+#[test]
+fn include_search_paths_are_configurable() {
+    let dir = tmp_dir("include_dirs");
+    let inc = dir.join("vendor");
+    fs::create_dir_all(&inc).unwrap();
+    write(&inc, "lib.cyz", "export value;\nint value() { return 7; }\n");
+    let main = write(
+        &dir,
+        "main.cyz",
+        "include lib.cyz;\nint main() { return lib.value(); }\n",
+    );
+    let out = Command::new(cyz_bin())
+        .arg(&main)
+        .arg("-I")
+        .arg(&inc)
+        .arg("-o")
+        .arg(dir.join("a.out"))
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "include -I failed: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn cli_help_version_and_locale() {
+    let dir = tmp_dir("cli");
+    let help = run(&["--help"], &dir);
+    assert!(help.status.success());
+    let text = String::from_utf8_lossy(&help.stdout);
+    assert!(text.contains("Usage: cyz"), "got: {}", text);
+    assert!(text.contains("--cc"));
+    assert!(text.contains("-I"));
+
+    let version = run(&["--version"], &dir);
+    assert!(version.status.success());
+    assert!(String::from_utf8_lossy(&version.stdout).starts_with("cyz "));
+
+    let es = run(&["--lang", "es", "--help"], &dir);
+    assert!(es.status.success());
+    assert!(String::from_utf8_lossy(&es.stdout).contains("Uso: cyz"));
+
+    let bad = run(&["--lang", "xx", "--help"], &dir);
+    assert!(!bad.status.success());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("Unknown locale"));
+}
+
+#[test]
+fn cli_validates_options_and_outputs() {
+    let dir = tmp_dir("cli_opts");
+    let main = write(&dir, "main.cyz", "int main() { return 0; }\n");
+    let m = main.to_str().unwrap();
+
+    let out = run(&[m, "-c", "-shared"], &dir);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("cannot be used together"));
+
+    let out = run(&[m, "-o"], &dir);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Missing argument"));
+
+    let out = run(&[m, "--nope"], &dir);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Unknown option"));
+
+    let obj = dir.join("main.o");
+    let out = run(&[m, "-c", "-o", obj.to_str().unwrap()], &dir);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(obj.exists());
+
+    let so = dir.join("libmain.so");
+    let out = run(&[m, "-shared", "-o", so.to_str().unwrap()], &dir);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(so.exists());
+}
+
+#[test]
+fn debug_mode_emits_line_directives() {
+    let dir = tmp_dir("debug");
+    let main = write(&dir, "main.cyz", "int main() { return 0; }\n");
+    let c_file = dir.join("main.c");
+    let out = run(&[main.to_str().unwrap(), "--emit-c", "--debug", "-o", c_file.to_str().unwrap()], &dir);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let c = fs::read_to_string(&c_file).unwrap();
+    assert!(c.contains("#line"), "expected #line directives");
+    assert!(c.contains("main.cyz"));
+}
+
+#[test]
+fn new_scaffolds_a_project() {
+    let dir = tmp_dir("new");
+    let project = dir.join("hello");
+    let out = run(&["new", project.to_str().unwrap()], &dir);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(project.join("cyz.toml").exists());
+    assert!(project.join("src/main.cyz").exists());
+    let manifest = fs::read_to_string(project.join("cyz.toml")).unwrap();
+    assert!(manifest.contains("name = \"hello\""));
+    let main = project.join("src/main.cyz");
+    let out = Command::new(cyz_bin())
+        .arg(&main)
+        .arg("-o")
+        .arg(project.join("hello"))
+        .current_dir(&project)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "scaffold failed: {}", String::from_utf8_lossy(&out.stderr));
+}

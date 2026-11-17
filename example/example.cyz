@@ -1,0 +1,7 @@
+include io;
+
+bool isTrue(bool booleanArg){
+    return booleanArg;
+}
+
+export isTrue; // explicit functions exports

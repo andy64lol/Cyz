@@ -1,0 +1,84 @@
+include io; // import io
+include example.cyz; // import file
+
+int8 variable = 10; //this is only avalaible in this scope, not even nested scopes
+
+// Returning an array of int32 values.
+arr[int32] getScores() {
+    return [10, 20, 30];
+}
+
+int main(){
+    io.printf("{}", example.isTrue(false));
+    global string message = "Hello World!\n"; //avalaible everywhere including upper and lower scopes or different files with explicit global
+    ptr string pointer -> message;
+    ptr string pointer2 -> message; //multiple pointers
+    io.printf("{message}");
+    const uint8 age = 30; // constant
+    io.printf("{}\n", age + 2);
+    bool isOld = age >= 50;
+    if (isOld) {
+        io.printf("That's true!\n");
+    } else {
+        io.printf("That isn't true at all!\n");
+    }
+    // this is a single line comment
+    /*
+        This is a multiline comment
+        lol
+    */
+    io.printf("{}", getScores());
+    io.printf("{pointer}");
+
+    message = "Goodbye World!\n";
+    io.printf("{pointer2}"); //Goobye World! expected
+    unptr string pointer -> message; // explicit pointer destruction unptr pointerName -> variable;
+    unptr string pointer2 -> message; //obligatory or compile time error
+
+    const arr[char] characters = ['a', 'b', 'c'];
+
+    io.printf("{}", characters[0]); // zero indexed
+
+    //Variables are mutable by default.
+
+    int8 small = 10;
+    int16 medium = 1000;
+    int32 normal = 100_000; //allowed
+    int64 large = 1_000_000_000; //allowed
+    int128 enormous = 10000000000;
+
+    uint8 unsignedSmall = 10;
+    uint16 unsignedMedium = 1000;
+    uint32 unsignedNormal = 100000;
+    uint64 unsignedLarge = 1000000000;
+    uint128 unsignedEnormous = 10000000000;
+
+    float32 decimal = 3.14;
+    float64 precise = 3.141592653589793;
+
+    // no implicit conversions
+
+    int64 converted = (small as int64);
+    const int32 birthYear = 2011;
+
+    // yeah yeah I know unusedVariable warning
+
+    int32 score;
+    score = 100;
+
+    for( i = 1; i>=20; i += 1){
+        io.printf("{i}, say Hello!\n");
+        string answer = "{io.input()}\n"; //io.input() returns a string directly, here we used string interpolation to add the newline, also loops does NOT create a scope
+        // btw interpolation syntax supports expressions too
+        io.printf("{answer}");
+    }
+
+    {
+        int32 score = 100;
+        ref int32 scoreRef -> score;
+        scoreRef = 200;
+        io.printf("{score}"); // 200
+        unref int32 scoreRef -> score; //same as pointers
+    }
+    return 0;
+}
