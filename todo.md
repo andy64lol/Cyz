@@ -103,3 +103,16 @@ intentionally not implemented:
 - [x] Optimization passes or an improved backend strategy.
 - [x] Richer debug information (DWARF mapping beyond `#line`).
 - [x] Package/module management and tooling for `.cyz` projects.
+
+## Future language features (not yet implemented)
+
+- [ ] **Closures / lambda expressions** and function values.
+- [ ] **Macros / compile-time metaprogramming**.
+- [ ] **Async/await and concurrency primitives**.
+- [ ] **Dynamic dispatch / vtables** for traits (currently monomorphized).
+- [ ] **Pattern guards with complex expressions** and exhaustiveness for arrays/structs.
+- [ ] **Package manager** and remote dependency resolution.
+- [ ] **Incremental compilation and caching**.
+- [ ] **REPL / interpreter mode**.
+- [ ] **Language server (LSP)** and editor integration.
+- [ ] **Formatter** (`cyz fmt`) and linter.
