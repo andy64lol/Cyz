@@ -1,0 +1,27 @@
+include io;
+
+int main() {
+    global int32 i = 0;
+
+    io.printf("while:\n");
+    while (i < 3) {
+        io.printf("{} ", i);
+        i += 1;
+    }
+    io.printf("\n");
+
+    io.printf("do-while:\n");
+    do {
+        io.printf("{} ", i);
+        i -= 1;
+    } while (i > 0);
+    io.printf("\n");
+
+    io.printf("for:\n");
+    for (int32 j = 0; j < 3; j += 1) {
+        io.printf("{} ", j);
+    }
+    io.printf("\n");
+
+    return 0;
+}

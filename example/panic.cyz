@@ -1,0 +1,7 @@
+include io;
+
+int main() {
+    io.printf("about to panic...\n");
+    panic("something went wrong");
+    return 0;
+}

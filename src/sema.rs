@@ -2356,6 +2356,20 @@ impl<'a> Analyzer<'a> {
                 }
                 return;
             }
+            if name == "panic" {
+                if args.len() > 1 {
+                    self.err(span, crate::messages::sema_func_arity("panic", 1, args.len()));
+                }
+                for a in args { self.check_expr(a); }
+                if args.len() == 1 {
+                    if let Some(t) = self.infer_expr_type(&args[0]) {
+                        if !types_exact_eq(&Type::String, &t) {
+                            self.err(args[0].span, crate::messages::sema_type_mismatch("panic", &type_name(&Type::String), &type_name(&t)));
+                        }
+                    }
+                }
+                return;
+            }
             if let Some(sig) = self.funcs.get(name).cloned() {
                 self.check_sig_args(name, &sig, args, span);
             } else if self.generic_funcs.contains_key(name) {

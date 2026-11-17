@@ -1,0 +1,11 @@
+include io;
+
+int main() {
+    try {
+        throw "boom";
+    } catch (e) {
+        io.printf("caught: {}\n", e);
+    }
+    io.printf("done\n");
+    return 0;
+}

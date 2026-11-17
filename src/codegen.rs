@@ -1727,6 +1727,13 @@ impl Codegen {
             if name == "input" {
                 return Ok("cyz_input()".into());
             }
+            if name == "panic" {
+                if args.is_empty() {
+                    return Ok("cyz_panic(NULL)".into());
+                }
+                let a = self.emit_expr(&args[0])?;
+                return Ok(format!("cyz_panic({})", a));
+            }
             let params = self.func_params.get(name).cloned();
             let a = self.emit_args(args, params.as_ref())?;
             return Ok(format!("{}({})", name, a.join(", ")));
@@ -2566,6 +2573,7 @@ static cyz_string cyz_format(const char* fmt, ...){ va_list ap; va_start(ap, fmt
 static jmp_buf* cyz_err_top = NULL;
 static cyz_string cyz_err_value = NULL;
 static void cyz_throw(cyz_string msg){ if(cyz_err_top){ cyz_err_value = msg; longjmp(*cyz_err_top, 1); } fprintf(stderr, "Unhandled exception: %s\n", msg ? msg : "(null)"); exit(1); }
+static void cyz_panic(cyz_string msg){ fprintf(stderr, "panic: %s\n", msg ? msg : ""); exit(1); }
 "#;
 
 const RUNTIME_ARRAYS: &str = include_str!("runtime_arrays.c");
