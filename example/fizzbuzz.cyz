@@ -1,0 +1,18 @@
+include io;
+
+int main() {
+    global int32 i = 1;
+    while (i <= 20) {
+        if (i % 15 == 0) {
+            io.printf("FizzBuzz\n");
+        } else if (i % 3 == 0) {
+            io.printf("Fizz\n");
+        } else if (i % 5 == 0) {
+            io.printf("Buzz\n");
+        } else {
+            io.printf("{}\n", i);
+        }
+        i += 1;
+    }
+    return 0;
+}

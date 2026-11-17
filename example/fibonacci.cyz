@@ -1,0 +1,16 @@
+include io;
+
+int main() {
+    global int32 n = 10;
+    global int32 a = 0;
+    global int32 b = 1;
+    global int32 i = 0;
+    while (i < n) {
+        io.printf("{}\n", a);
+        global int32 next = a + b;
+        a = b;
+        b = next;
+        i += 1;
+    }
+    return 0;
+}

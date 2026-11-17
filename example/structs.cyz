@@ -1,0 +1,13 @@
+include io;
+
+struct Point { int32 x; int32 y; }
+
+impl Point {
+    int32 sum() { return self.x + self.y; }
+}
+
+int main() {
+    Point p = Point { x: 3, y: 4 };
+    io.printf("point=({}, {}) sum={}\n", p.x, p.y, p.sum());
+    return 0;
+}

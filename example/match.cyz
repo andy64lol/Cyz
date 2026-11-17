@@ -1,0 +1,16 @@
+include io;
+
+enum Color { Red, Green, Blue }
+
+string name(Color c) {
+    match (c) {
+        Color.Red => { return "red"; }
+        Color.Green => { return "green"; }
+        _ => { return "blue"; }
+    }
+}
+
+int main() {
+    io.printf("{}\n", name(Color.Green));
+    return 0;
+}
