@@ -68,7 +68,7 @@ int main(){
 
     for( i = 1; i>=20; i += 1){
         io.printf("{i}, say Hello!\n");
-        string answer = "{io.input()}\n"; //io.input() returns a string directly, here we used string interpolation to add the newline, also loops does NOT create a scope
+        string answer = "{io.input()}\n"; //io.input() returns a string directly, here we used string interpolation to add the newline, also loops create their own scope (init + body)
         // btw interpolation syntax supports expressions too
         io.printf("{answer}");
     }

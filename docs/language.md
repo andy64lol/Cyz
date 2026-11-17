@@ -105,9 +105,11 @@ for (int32 j = 0; j < 10; j += 1) {
 - Conditions must be `bool`; there is no truthiness.
 - A `for` initializer of the form `i = ...` implicitly declares `i` as `int32` if it is not
   already accessible.
-- Per established Cyz behavior, a loop body does **not** create a scope. Blocks and
-  `if`/`else` bodies do.
-- `break`, `continue`, and `while` are not part of the language.
+- Loops create their own scope (init plus body). Blocks and `if`/`else` bodies also create
+  scopes. Ordinary variables declared in an outer scope are not accessible from nested
+  scopes; use `global` to share.
+- `break` and `continue` may only appear inside a loop; `break` also exits a `switch`.
+- `while`, `do ... while`, and `switch` are supported.
 
 ## Expressions and operators
 
@@ -276,3 +278,146 @@ io.printf("value: {}\n", name);     // positional placeholder
 - [Compiler usage](compiler.md) — CLI, environment variables, output formats
 - [Semantic rules](semantics.md) — scoping, typing, data flow, pointer lifetimes
 - [Standard library](stdlib.md) — `io` and the runtime array model
+
+## Structs, unions, enums, and aliases
+
+```cyz
+struct Point { int32 x; int32 y; }
+union Bits { int32 i; float32 f; }
+enum Color { Red, Green = 4, Blue }
+type Meters = float64;
+```
+
+- Struct literals: `Point { x: 3, y: 4 }`.
+- Union literals initialize exactly one field: `Bits { i: 65 }`.
+- Enums may have explicit values; variants are used as `Color.Green`.
+- Type aliases may be generic: `type Box[T] = ...` (alias to a type).
+
+## Generics
+
+Generic functions and structs use explicit type arguments only:
+
+```cyz
+T identity[T](T x) { return x; }
+struct Box[T] { T value; }
+
+int32 main() {
+    int32 v = identity[int32](42);
+    Box[int32] b = Box[int32] { value: 9 };
+    return 0;
+}
+```
+
+## Traits and impls
+
+```cyz
+trait Show { string show(); }
+
+impl Show for Point {
+    string show() { return "point"; }
+}
+
+impl Point {
+    int32 add(int32 other) { return self.x + other; }
+}
+```
+
+- Methods receive `self` by value.
+- Generic impls: `impl Box[T] { T get() { return self.value; } }`.
+
+## Pattern matching
+
+```cyz
+string kind(int32 n) {
+    match (n) {
+        0 => { return "zero"; }
+        1 | 2 => { return "small"; }
+        _ => { return "big"; }
+    }
+}
+```
+
+- `match` is an expression statement with arms `pattern => body`.
+- Patterns: wildcards `_`, bindings, literals, enum variants, struct patterns, `or`.
+- Guards: `pattern if (cond) => body`.
+- `match` must be exhaustive for non-`void` use.
+
+## Loops, switch, and ternary
+
+```cyz
+while (i < 3) { i += 1; }
+do { i -= 1; } while (i > 0);
+
+switch (i) {
+    case 0: io.printf("zero\n"); break;
+    default: io.printf("other\n"); break;
+}
+
+int32 t = i == 0 ? 7 : 8;
+```
+
+- `break` and `continue` are supported inside loops; `break` exits a `switch`.
+
+## Error handling
+
+```cyz
+try { throw "boom"; } catch (e) { io.printf("caught {e}\n"); }
+```
+
+- `throw` requires a `string` value.
+- `try`/`catch` uses `setjmp`/`longjmp` at runtime.
+
+## Operator overloading and user literals
+
+```cyz
+impl Vec2 {
+    Vec2 add(Vec2 o) { return Vec2 { x: self.x + o.x, y: self.y + o.y }; }
+}
+
+literal ms = to_ms;
+int32 to_ms(int32 n) { return n; }
+// usage: 10ms
+```
+
+- Operator methods: `add sub mul div mod eq ne lt le gt ge neg not`.
+- User literals are adjacent numeric suffixes: `10ms`.
+
+## Arrays
+
+```cyz
+arr[int32] a = [1, 2, 3];
+a.push(4);
+int32 last = a.pop();
+arr[int32] s = a.slice(0, 2);
+a.insert(1, 9);
+int32 removed = a.remove(0);
+a.clear();
+```
+
+- `.len` and `.capacity` are available.
+- Empty literals are typed by context: `arr[int32] a = [];`.
+- Storage is shared and lives for the process lifetime; runtime bounds checks abort with a
+  localized message.
+
+## Warnings
+
+- Unused variables and unreachable code after terminators (`return`, `break`, `continue`,
+  `throw`) are reported as non-fatal warnings.
+
+## Manifest builds
+
+A `cyz.toml` describes a project:
+
+```toml
+[package]
+name = "demo"
+entry = "src/main.cyz"
+
+[dependencies]
+# local path dependencies
+```
+
+- `cyz build [--release] [--debug]` builds into `target/{debug,release}/`.
+- `cyz run [--release]` builds and runs.
+- `cyz check` analyzes without producing a binary.
+- `cyz new <name>` scaffolds a project with `cyz.toml`.

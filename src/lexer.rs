@@ -13,9 +13,12 @@ pub enum TokenKind {
     Float32, Float64, Bool, StringKw, CharKw, Void,
     Arr, Const, Global, Return, If, Else, For,
     Export, True, False, Ptr, Unptr, Ref, Unref, As,
+    Struct, Union, Enum, TypeKw, Trait, Impl, LiteralKw,
+    Match, Default, While, Do, Switch, Case, Break, Continue,
+    Try, Catch, Throw,
     // symbols
     LParen, RParen, LBrace, RBrace, LBracket, RBracket,
-    Semi, Comma, Dot, Arrow, Colon,
+    Semi, Comma, Dot, Arrow, Colon, Question, FatArrow, Pipe, DotDot,
     Plus, Minus, Star, Slash, Percent,
     Eq, EqEq, Ne, Lt, Le, Gt, Ge,
     PlusEq, MinusEq, StarEq, SlashEq,
@@ -139,6 +142,13 @@ pub fn lex(input: &str) -> Result<Vec<SpannedToken>, (String, Option<Span>)> {
                 "return" => TokenKind::Return, "if" => TokenKind::If, "else" => TokenKind::Else, "for" => TokenKind::For,
                 "export" => TokenKind::Export, "true" => TokenKind::True, "false" => TokenKind::False,
                 "ptr" => TokenKind::Ptr, "unptr" => TokenKind::Unptr, "ref" => TokenKind::Ref, "unref" => TokenKind::Unref, "as" => TokenKind::As,
+                "struct" => TokenKind::Struct, "union" => TokenKind::Union, "enum" => TokenKind::Enum,
+                "type" => TokenKind::TypeKw, "trait" => TokenKind::Trait, "impl" => TokenKind::Impl,
+                "literal" => TokenKind::LiteralKw,
+                "match" => TokenKind::Match, "default" => TokenKind::Default,
+                "while" => TokenKind::While, "do" => TokenKind::Do, "switch" => TokenKind::Switch,
+                "case" => TokenKind::Case, "break" => TokenKind::Break, "continue" => TokenKind::Continue,
+                "try" => TokenKind::Try, "catch" => TokenKind::Catch, "throw" => TokenKind::Throw,
                 _ => TokenKind::Ident(s),
             };
             let end_b = byte_at(i);
@@ -159,11 +169,14 @@ pub fn lex(input: &str) -> Result<Vec<SpannedToken>, (String, Option<Span>)> {
             Some(('/','=')) => (TokenKind::SlashEq, 2),
             Some(('&','&')) => (TokenKind::AndAnd, 2),
             Some(('|','|')) => (TokenKind::OrOr, 2),
+            Some(('=','>')) => (TokenKind::FatArrow, 2),
+            Some(('.','.')) => (TokenKind::DotDot, 2),
             _ => {
                 let k = match c {
                     '('=>TokenKind::LParen, ')'=>TokenKind::RParen, '{'=>TokenKind::LBrace, '}'=>TokenKind::RBrace,
                     '['=>TokenKind::LBracket, ']'=>TokenKind::RBracket,
                     ';'=>TokenKind::Semi, ','=>TokenKind::Comma, '.'=>TokenKind::Dot, ':'=>TokenKind::Colon,
+                    '?'=>TokenKind::Question, '|'=>TokenKind::Pipe,
                     '+'=>TokenKind::Plus, '-'=>TokenKind::Minus, '*'=>TokenKind::Star, '/'=>TokenKind::Slash, '%'=>TokenKind::Percent,
                     '='=>TokenKind::Eq, '<'=>TokenKind::Lt, '>'=>TokenKind::Gt, '!'=>TokenKind::Bang,
                     _ => return Err((crate::messages::lex_unexpected_char(c), Some(Span::new(start_b, start_b + c.len_utf8())))),

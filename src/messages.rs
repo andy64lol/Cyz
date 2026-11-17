@@ -959,3 +959,470 @@ pub fn runtime_bounds_error() -> &'static str {
         "Array index out of bounds"
     }
 }
+
+pub fn runtime_slice_error() -> &'static str {
+    if es() {
+        "Rango de slice inválido"
+    } else {
+        "Invalid slice range"
+    }
+}
+
+// --- Extended language diagnostics ---
+
+pub fn sema_unused_variable(name: &str) -> String {
+    if es() {
+        format!("Variable no usada '{}'", name)
+    } else {
+        format!("Unused variable '{}'", name)
+    }
+}
+
+pub fn sema_unknown_type(name: &str) -> String {
+    if es() {
+        format!("Tipo desconocido '{}'", name)
+    } else {
+        format!("Unknown type '{}'", name)
+    }
+}
+
+pub fn sema_generic_arity(name: &str, expected: usize, got: usize) -> String {
+    if es() {
+        format!("'{}' espera {} argumentos de tipo, se obtuvieron {}", name, expected, got)
+    } else {
+        format!("'{}' expects {} type arguments, got {}", name, expected, got)
+    }
+}
+
+pub fn sema_void_not_allowed() -> &'static str {
+    if es() { "El tipo void no puede usarse aquí" } else { "Type void cannot be used here" }
+}
+
+pub fn sema_duplicate_generic_param(name: &str) -> String {
+    if es() {
+        format!("Parámetro de tipo duplicado '{}'", name)
+    } else {
+        format!("Duplicate generic parameter '{}'", name)
+    }
+}
+
+pub fn sema_duplicate_field(name: &str) -> String {
+    if es() {
+        format!("Campo duplicado '{}'", name)
+    } else {
+        format!("Duplicate field '{}'", name)
+    }
+}
+
+pub fn sema_unknown_field(ty: &str, field: &str) -> String {
+    if es() {
+        format!("Campo desconocido '{}' en el tipo '{}'", field, ty)
+    } else {
+        format!("Unknown field '{}' on type '{}'", field, ty)
+    }
+}
+
+pub fn sema_missing_field(ty: &str, field: &str) -> String {
+    if es() {
+        format!("Falta el campo '{}' en el literal de '{}'", field, ty)
+    } else {
+        format!("Missing field '{}' in '{}' literal", field, ty)
+    }
+}
+
+pub fn sema_duplicate_variant(name: &str) -> String {
+    if es() {
+        format!("Variante duplicada '{}'", name)
+    } else {
+        format!("Duplicate variant '{}'", name)
+    }
+}
+
+pub fn sema_unknown_variant(enum_name: &str, variant: &str) -> String {
+    if es() {
+        format!("Variante desconocida '{}' en '{}'", variant, enum_name)
+    } else {
+        format!("Unknown variant '{}' in '{}'", variant, enum_name)
+    }
+}
+
+pub fn sema_duplicate_method(name: &str) -> String {
+    if es() {
+        format!("Método duplicado '{}'", name)
+    } else {
+        format!("Duplicate method '{}'", name)
+    }
+}
+
+pub fn sema_impl_missing_method(trait_name: &str, method: &str) -> String {
+    if es() {
+        format!("La implementación de '{}' no define el método '{}'", trait_name, method)
+    } else {
+        format!("Implementation of '{}' is missing method '{}'", trait_name, method)
+    }
+}
+
+pub fn sema_impl_method_mismatch(trait_name: &str, method: &str) -> String {
+    if es() {
+        format!("La firma del método '{}' no coincide con el trait '{}'", method, trait_name)
+    } else {
+        format!("Signature of method '{}' does not match trait '{}'", method, trait_name)
+    }
+}
+
+pub fn sema_unknown_trait(name: &str) -> String {
+    if es() {
+        format!("Trait desconocido '{}'", name)
+    } else {
+        format!("Unknown trait '{}'", name)
+    }
+}
+
+pub fn sema_duplicate_literal(suffix: &str) -> String {
+    if es() {
+        format!("Sufijo de literal duplicado '{}'", suffix)
+    } else {
+        format!("Duplicate literal suffix '{}'", suffix)
+    }
+}
+
+pub fn sema_bad_literal_function(name: &str) -> String {
+    if es() {
+        format!("La función de literal '{}' debe aceptar exactamente un argumento numérico", name)
+    } else {
+        format!("Literal function '{}' must take exactly one numeric argument", name)
+    }
+}
+
+pub fn sema_unknown_literal(suffix: &str) -> String {
+    if es() {
+        format!("Sufijo de literal desconocido '{}'", suffix)
+    } else {
+        format!("Unknown literal suffix '{}'", suffix)
+    }
+}
+
+pub fn sema_function_no_return(name: &str, ret: &str) -> String {
+    if es() {
+        format!("La función '{}' puede terminar sin devolver un valor de tipo {}", name, ret)
+    } else {
+        format!("Function '{}' can fall off the end without returning {}", name, ret)
+    }
+}
+
+pub fn sema_void_return_value() -> &'static str {
+    if es() {
+        "Una función void no puede devolver un valor"
+    } else {
+        "A void function cannot return a value"
+    }
+}
+
+pub fn sema_switch_type(ty: &str) -> String {
+    if es() {
+        format!("La expresión de switch debe ser entera, char, bool o enum, se obtuvo {}", ty)
+    } else {
+        format!("Switch expression must be integer, char, bool, or enum, got {}", ty)
+    }
+}
+
+pub fn sema_duplicate_case(value: &str) -> String {
+    if es() {
+        format!("Etiqueta case duplicada {}", value)
+    } else {
+        format!("Duplicate case label {}", value)
+    }
+}
+
+pub fn sema_case_not_constant() -> &'static str {
+    if es() {
+        "La etiqueta case debe ser una constante entera"
+    } else {
+        "Case label must be an integer constant"
+    }
+}
+
+pub fn sema_duplicate_default() -> &'static str {
+    if es() {
+        "Etiqueta default duplicada"
+    } else {
+        "Duplicate default label"
+    }
+}
+
+pub fn sema_break_outside_loop() -> &'static str {
+    if es() {
+        "break solo puede usarse dentro de un bucle o switch"
+    } else {
+        "break may only be used inside a loop or switch"
+    }
+}
+
+pub fn sema_continue_outside_loop() -> &'static str {
+    if es() {
+        "continue solo puede usarse dentro de un bucle"
+    } else {
+        "continue may only be used inside a loop"
+    }
+}
+
+pub fn sema_throw_string(ty: &str) -> String {
+    if es() {
+        format!("throw requiere un valor string, se obtuvo {}", ty)
+    } else {
+        format!("throw requires a string value, got {}", ty)
+    }
+}
+
+pub fn sema_match_not_exhaustive(ty: &str) -> String {
+    if es() {
+        format!("La expresión match sobre {} no es exhaustiva; añada un patrón _", ty)
+    } else {
+        format!("Match on {} is not exhaustive; add a wildcard pattern", ty)
+    }
+}
+
+pub fn sema_duplicate_binding(name: &str) -> String {
+    if es() {
+        format!("Variable de patrón duplicada '{}'", name)
+    } else {
+        format!("Duplicate pattern binding '{}'", name)
+    }
+}
+
+pub fn sema_pattern_type(got: &str, expected: &str) -> String {
+    if es() {
+        format!("Patrón de tipo {}, se esperaba {}", got, expected)
+    } else {
+        format!("Pattern has type {}, expected {}", got, expected)
+    }
+}
+
+pub fn sema_pattern_enum_mismatch(enum_name: &str, got: &str) -> String {
+    if es() {
+        format!("El patrón usa el enum '{}' pero el valor es de tipo {}", enum_name, got)
+    } else {
+        format!("Pattern uses enum '{}' but value has type {}", enum_name, got)
+    }
+}
+
+pub fn sema_pattern_struct_mismatch(pattern: &str, got: &str) -> String {
+    if es() {
+        format!("El patrón de struct '{}' no coincide con el tipo {}", pattern, got)
+    } else {
+        format!("Struct pattern '{}' does not match type {}", pattern, got)
+    }
+}
+
+pub fn sema_or_pattern_binding() -> &'static str {
+    if es() {
+        "Los patrones alternativos no pueden contener enlaces"
+    } else {
+        "Or-patterns cannot contain bindings"
+    }
+}
+
+pub fn sema_empty_array_no_type() -> &'static str {
+    if es() {
+        "No se puede inferir el tipo de un array vacío; use un contexto tipado"
+    } else {
+        "Cannot infer the type of an empty array; use a typed context"
+    }
+}
+
+pub fn sema_method_needs_call(method: &str) -> String {
+    if es() {
+        format!("El método '{}' debe llamarse con argumentos", method)
+    } else {
+        format!("Method '{}' must be called", method)
+    }
+}
+
+pub fn sema_static_member(field: &str, ty: &str) -> String {
+    if es() {
+        format!("El miembro estático '{}' de '{}' no es compatible", field, ty)
+    } else {
+        format!("Static member '{}' of '{}' is not supported", field, ty)
+    }
+}
+
+pub fn sema_operator_arity(method: &str) -> String {
+    if es() {
+        format!("El operador '{method}' debe tener exactamente un parámetro")
+    } else {
+        format!("Operator method '{}' must take exactly one parameter", method)
+    }
+}
+
+pub fn sema_operator_not_defined(op: &str, ty: &str) -> String {
+    if es() {
+        format!("El operador {} no está definido para el tipo {}", op, ty)
+    } else {
+        format!("Operator {} is not defined for type {}", op, ty)
+    }
+}
+
+pub fn sema_unknown_method(ty: &str, method: &str) -> String {
+    if es() {
+        format!("Método desconocido '{}' en el tipo '{}'", method, ty)
+    } else {
+        format!("Unknown method '{}' on type '{}'", method, ty)
+    }
+}
+
+pub fn sema_not_callable(name: &str) -> String {
+    if es() {
+        format!("'{}' no es invocable", name)
+    } else {
+        format!("'{}' is not callable", name)
+    }
+}
+
+pub fn sema_generic_type_args_required(name: &str) -> String {
+    if es() {
+        format!("La función genérica '{}' requiere argumentos de tipo explícitos, por ejemplo {0}[int32](...)", name)
+    } else {
+        format!("Generic function '{}' requires explicit type arguments, e.g. {0}[int32](...)", name)
+    }
+}
+
+pub fn sema_not_generic(name: &str) -> String {
+    if es() {
+        format!("La función '{}' no es genérica", name)
+    } else {
+        format!("Function '{}' is not generic", name)
+    }
+}
+
+pub fn sema_method_requires_lvalue(method: &str) -> String {
+    if es() {
+        format!("El método '{}' requiere una variable o campo modificable", method)
+    } else {
+        format!("Method '{}' requires a mutable variable or field", method)
+    }
+}
+
+pub fn sema_printf_missing_args(needed: usize, got: usize) -> String {
+    if es() {
+        format!("io.printf necesita {} argumentos posicionales, se obtuvieron {}", needed, got)
+    } else {
+        format!("io.printf needs {} positional arguments, got {}", needed, got)
+    }
+}
+
+pub fn sema_printf_extra_args(needed: usize, got: usize) -> String {
+    if es() {
+        format!("io.printf recibió {} argumentos posicionales pero el formato usa {}", got, needed)
+    } else {
+        format!("io.printf received {} positional arguments but the format uses {}", got, needed)
+    }
+}
+
+pub fn sema_printf_raw_args() -> &'static str {
+    if es() {
+        "io.printf con argumentos extra requiere marcadores {} en la cadena de formato"
+    } else {
+        "io.printf with extra arguments requires {} placeholders in the format string"
+    }
+}
+
+pub fn sema_printf_format_type() -> &'static str {
+    if es() {
+        "El primer argumento de io.printf debe ser una cadena"
+    } else {
+        "The first argument of io.printf must be a string"
+    }
+}
+
+pub fn sema_not_struct(ty: &str) -> String {
+    if es() {
+        format!("El tipo '{}' no es un struct o union", ty)
+    } else {
+        format!("Type '{}' is not a struct or union", ty)
+    }
+}
+
+pub fn sema_union_one_field() -> &'static str {
+    if es() {
+        "Un literal de union debe inicializar exactamente un campo"
+    } else {
+        "A union literal must initialize exactly one field"
+    }
+}
+
+pub fn sema_ternary_type(a: &str, b: &str) -> String {
+    if es() {
+        format!("Las ramas del operador ternario tienen tipos incompatibles: {} y {}", a, b)
+    } else {
+        format!("Ternary branches have incompatible types: {} and {}", a, b)
+    }
+}
+
+
+
+
+// --- Manifest / project commands ---
+
+pub fn cli_opt_build() -> &'static str {
+    if es() {
+        "  build [--release]        Compila el proyecto descrito por cyz.toml"
+    } else {
+        "  build [--release]        Build the project described by cyz.toml"
+    }
+}
+
+pub fn cli_opt_run() -> &'static str {
+    if es() {
+        "  run [--release]          Compila y ejecuta el proyecto"
+    } else {
+        "  run [--release]          Build and run the project"
+    }
+}
+
+pub fn cli_opt_check() -> &'static str {
+    if es() {
+        "  check                    Analiza el proyecto sin generar binario"
+    } else {
+        "  check                    Analyze the project without producing a binary"
+    }
+}
+
+pub fn cli_manifest_bad(line: &str) -> String {
+    if es() {
+        format!("Entrada de cyz.toml inválida: '{}'", line)
+    } else {
+        format!("Invalid cyz.toml entry: '{}'", line)
+    }
+}
+
+pub fn cli_manifest_no_entry() -> &'static str {
+    if es() {
+        "cyz.toml no define el campo 'entry'"
+    } else {
+        "cyz.toml does not define the 'entry' field"
+    }
+}
+
+pub fn cli_check_ok(path: &str) -> String {
+    if es() {
+        format!("Verificación correcta: {}", path)
+    } else {
+        format!("Check passed: {}", path)
+    }
+}
+
+pub fn cli_running(path: &str) -> String {
+    if es() {
+        format!("Ejecutando {}", path)
+    } else {
+        format!("Running {}", path)
+    }
+}
+
+pub fn cli_dependency_invalid(name: &str) -> String {
+    if es() {
+        format!("La dependencia '{}' debe declarar una ruta local con {{ path = \"...\" }}", name)
+    } else {
+        format!("Dependency '{}' must declare a local path with {{ path = \"...\" }}", name)
+    }
+}

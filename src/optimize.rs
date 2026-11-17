@@ -1,0 +1,288 @@
+//! Small, semantics-preserving optimization pass.
+//!
+//! The pass folds integer constant expressions and removes statements that can
+//! never execute. It intentionally stays conservative: only operations that are
+//! exact for `i128` and cannot trap (except division by zero, which is skipped)
+//! are folded.
+
+use crate::ast::*;
+
+pub fn optimize(program: &mut Program) {
+    for item in &mut program.items {
+        match item {
+            Item::Function(f) => optimize_stmts(&mut f.body),
+            Item::Impl(im) => {
+                for m in &mut im.methods {
+                    optimize_stmts(&mut m.body);
+                }
+            }
+            Item::Stmt(s) => optimize_stmt(s),
+            Item::VarDecl(v) => {
+                if let Some(init) = &mut v.init {
+                    optimize_expr(init);
+                }
+            }
+            Item::GlobalVar(v) => {
+                if let Some(init) = &mut v.init {
+                    optimize_expr(init);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn optimize_stmts(stmts: &mut Vec<Stmt>) {
+    for s in stmts.iter_mut() {
+        optimize_stmt(s);
+    }
+    // Remove statements after a terminator within the same block.
+    if let Some(pos) = stmts.iter().position(is_terminator) {
+        stmts.truncate(pos + 1);
+    }
+}
+
+fn is_terminator(s: &Stmt) -> bool {
+    matches!(s, Stmt::Return(_, _) | Stmt::Break(_) | Stmt::Continue(_) | Stmt::Throw(_, _))
+}
+
+fn optimize_stmt(s: &mut Stmt) {
+    match s {
+        Stmt::VarDecl(v) => {
+            if let Some(init) = &mut v.init {
+                optimize_expr(init);
+            }
+        }
+        Stmt::Expr(e) => optimize_expr(e),
+        Stmt::Return(e, _) => {
+            if let Some(e) = e {
+                optimize_expr(e);
+            }
+        }
+        Stmt::If { cond, then_body, else_body, .. } => {
+            optimize_expr(cond);
+            optimize_stmts(then_body);
+            if let Some(eb) = else_body {
+                optimize_stmts(eb);
+            }
+            if let ExprKind::Bool(true) = cond.kind {
+                let body = std::mem::take(then_body);
+                *s = Stmt::Block(body, s.span());
+                return;
+            }
+            if let ExprKind::Bool(false) = cond.kind {
+                match else_body.take() {
+                    Some(eb) => *s = Stmt::Block(eb, s.span()),
+                    None => *s = Stmt::Block(Vec::new(), s.span()),
+                }
+                return;
+            }
+        }
+        Stmt::For { init, cond, post, body, .. } => {
+            if let Some(init) = init {
+                optimize_stmt(init);
+            }
+            if let Some(c) = cond {
+                optimize_expr(c);
+            }
+            if let Some(p) = post {
+                optimize_expr(p);
+            }
+            optimize_stmts(body);
+        }
+        Stmt::While { cond, body, .. } => {
+            optimize_expr(cond);
+            optimize_stmts(body);
+        }
+        Stmt::DoWhile { body, cond, .. } => {
+            optimize_stmts(body);
+            optimize_expr(cond);
+        }
+        Stmt::Switch { scrutinee, cases, .. } => {
+            optimize_expr(scrutinee);
+            for c in cases {
+                if let Some(l) = &mut c.label {
+                    optimize_expr(l);
+                }
+                optimize_stmts(&mut c.body);
+            }
+        }
+        Stmt::Block(b, _) => optimize_stmts(b),
+        Stmt::PtrDecl { target, .. } | Stmt::Unptr { target, .. } | Stmt::RefDecl { target, .. } | Stmt::Unref { target, .. } => {
+            optimize_expr(target);
+        }
+        Stmt::Match { scrutinee, arms, .. } => {
+            optimize_expr(scrutinee);
+            for a in arms {
+                if let Some(g) = &mut a.guard {
+                    optimize_expr(g);
+                }
+                optimize_stmts(&mut a.body);
+            }
+        }
+        Stmt::Try { body, catch_body, .. } => {
+            optimize_stmts(body);
+            optimize_stmts(catch_body);
+        }
+        Stmt::Throw(e, _) => optimize_expr(e),
+        _ => {}
+    }
+}
+
+fn optimize_expr(e: &mut Expr) {
+    match &mut e.kind {
+        ExprKind::Array(elems) => {
+            for el in elems {
+                optimize_expr(el);
+            }
+        }
+        ExprKind::Index(a, i) => {
+            optimize_expr(a);
+            optimize_expr(i);
+        }
+        ExprKind::Call(callee, args) => {
+            optimize_expr(callee);
+            for a in args {
+                optimize_expr(a);
+            }
+        }
+        ExprKind::GenericCall(callee, _, args) => {
+            optimize_expr(callee);
+            for a in args {
+                optimize_expr(a);
+            }
+        }
+        ExprKind::Member(obj, _) => optimize_expr(obj),
+        ExprKind::Binary(l, op, r) => {
+            optimize_expr(l);
+            optimize_expr(r);
+            if let Some(v) = fold(l, op, r) {
+                let sp = e.span;
+                e.kind = ExprKind::Int(v);
+                e.span = sp;
+            }
+        }
+        ExprKind::Unary(op, inner) => {
+            optimize_expr(inner);
+            if let (UnOp::Neg, ExprKind::Int(v)) = (&*op, &inner.kind) {
+                if let Some(neg) = v.checked_neg() {
+                    e.kind = ExprKind::Int(neg);
+                }
+            }
+        }
+        ExprKind::Assign(l, r) => {
+            optimize_expr(l);
+            optimize_expr(r);
+        }
+        ExprKind::Cast(inner, _) => optimize_expr(inner),
+        ExprKind::InterpolatedString(parts) => {
+            for p in parts {
+                if let InterpPart::Expr(ex) = p {
+                    optimize_expr(ex);
+                }
+            }
+        }
+        ExprKind::Group(inner) => optimize_expr(inner),
+        ExprKind::Ternary(c, a, b) => {
+            optimize_expr(c);
+            optimize_expr(a);
+            optimize_expr(b);
+        }
+        ExprKind::StructLiteral(_, fields) => {
+            for (_, v, _) in fields {
+                optimize_expr(v);
+            }
+        }
+        ExprKind::UserLiteral(base, _) => optimize_expr(base),
+        _ => {}
+    }
+}
+
+fn fold(l: &Expr, op: &BinOp, r: &Expr) -> Option<i128> {
+    let a = int_value(l)?;
+    let b = int_value(r)?;
+    match op {
+        BinOp::Add => a.checked_add(b),
+        BinOp::Sub => a.checked_sub(b),
+        BinOp::Mul => a.checked_mul(b),
+        BinOp::Div => if b == 0 { None } else { a.checked_div(b) },
+        BinOp::Mod => if b == 0 { None } else { a.checked_rem(b) },
+        _ => None,
+    }
+}
+
+fn int_value(e: &Expr) -> Option<i128> {
+    match &e.kind {
+        ExprKind::Int(v) => Some(*v),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diagnostics::Span;
+
+    fn int(v: i128) -> Expr {
+        Expr::new(ExprKind::Int(v), Span::default())
+    }
+
+    #[test]
+    fn folds_nested_arithmetic() {
+        let mut prog = Program {
+            items: vec![Item::Function(Function {
+                generics: vec![],
+                ret_type: Type::Int32,
+                name: "f".into(),
+                params: vec![],
+                body: vec![Stmt::Return(
+                    Some(Expr::new(
+                        ExprKind::Binary(
+                            Box::new(int(2)),
+                            BinOp::Add,
+                            Box::new(Expr::new(
+                                ExprKind::Binary(Box::new(int(3)), BinOp::Mul, Box::new(int(4))),
+                                Span::default(),
+                            )),
+                        ),
+                        Span::default(),
+                    )),
+                    Span::default(),
+                )],
+                span: Span::default(),
+                origin: None,
+            })],
+        };
+        optimize(&mut prog);
+        match &prog.items[0] {
+            Item::Function(f) => match &f.body[0] {
+                Stmt::Return(Some(e), _) => assert!(matches!(e.kind, ExprKind::Int(14))),
+                _ => panic!("expected return"),
+            },
+            _ => panic!("expected function"),
+        }
+    }
+
+    #[test]
+    fn removes_statements_after_return() {
+        let mut prog = Program {
+            items: vec![Item::Function(Function {
+                generics: vec![],
+                ret_type: Type::Int32,
+                name: "f".into(),
+                params: vec![],
+                body: vec![
+                    Stmt::Return(Some(int(1)), Span::default()),
+                    Stmt::Expr(int(2)),
+                ],
+                span: Span::default(),
+                origin: None,
+            })],
+        };
+        optimize(&mut prog);
+        match &prog.items[0] {
+            Item::Function(f) => assert_eq!(f.body.len(), 1),
+            _ => panic!("expected function"),
+        }
+    }
+}

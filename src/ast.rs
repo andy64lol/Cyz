@@ -6,7 +6,6 @@ pub struct Program {
 }
 
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub enum Item {
     Include(String, Span),
     Function(Function),
@@ -14,15 +13,25 @@ pub enum Item {
     Export(String, Span),
     VarDecl(VarDecl),
     Stmt(Stmt),
+    Struct(StructDecl),
+    Union(StructDecl),
+    Enum(EnumDecl),
+    TypeAlias(TypeAlias),
+    Trait(TraitDecl),
+    Impl(ImplDecl),
+    Literal(LiteralDecl),
 }
 
 #[derive(Debug, Clone)]
 pub struct Function {
+    pub generics: Vec<String>,
     pub ret_type: Type,
     pub name: String,
     pub params: Vec<(Type, String, Span)>,
     pub body: Vec<Stmt>,
     pub span: Span,
+    /// Source file/source text for functions loaded from included modules.
+    pub origin: Option<(String, String)>,
 }
 
 #[derive(Debug, Clone)]
@@ -32,6 +41,74 @@ pub struct VarDecl {
     pub ty: Type,
     pub name: String,
     pub init: Option<Expr>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct StructDecl {
+    pub name: String,
+    pub generics: Vec<String>,
+    pub fields: Vec<Field>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct Field {
+    pub ty: Type,
+    pub name: String,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct EnumDecl {
+    pub name: String,
+    pub variants: Vec<EnumVariant>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct EnumVariant {
+    pub name: String,
+    pub value: Option<i128>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct TypeAlias {
+    pub name: String,
+    pub generics: Vec<String>,
+    pub ty: Type,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct TraitDecl {
+    pub name: String,
+    pub methods: Vec<MethodSig>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct MethodSig {
+    pub ret_type: Type,
+    pub name: String,
+    pub params: Vec<Type>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImplDecl {
+    pub generics: Vec<String>,
+    pub trait_name: Option<String>,
+    pub ty: Type,
+    pub methods: Vec<Function>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct LiteralDecl {
+    pub suffix: String,
+    pub func: String,
     pub span: Span,
 }
 
@@ -45,21 +122,55 @@ pub enum Type {
     Ptr(Box<Type>),
     Ref(Box<Type>),
     Named(String),
+    Generic(String, Vec<Type>),
 }
 
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub enum Stmt {
     VarDecl(VarDecl),
     Expr(Expr),
     Return(Option<Expr>, Span),
     If { cond: Expr, then_body: Vec<Stmt>, else_body: Option<Vec<Stmt>>, span: Span },
     For { init: Option<Box<Stmt>>, cond: Option<Expr>, post: Option<Expr>, body: Vec<Stmt>, span: Span },
+    While { cond: Expr, body: Vec<Stmt>, span: Span },
+    DoWhile { body: Vec<Stmt>, cond: Expr, span: Span },
+    Switch { scrutinee: Expr, cases: Vec<SwitchCase>, span: Span },
+    Break(Span),
+    Continue(Span),
     Block(Vec<Stmt>, Span),
     PtrDecl { ty: Type, name: String, target: Expr, span: Span },
     Unptr { ty: Type, name: String, target: Expr, span: Span },
     RefDecl { ty: Type, name: String, target: Expr, span: Span },
     Unref { ty: Type, name: String, target: Expr, span: Span },
+    Match { scrutinee: Expr, arms: Vec<MatchArm>, span: Span },
+    Try { body: Vec<Stmt>, catch_name: String, catch_body: Vec<Stmt>, span: Span },
+    Throw(Expr, Span),
+}
+
+#[derive(Debug, Clone)]
+pub struct SwitchCase {
+    /// `None` is the `default` label.
+    pub label: Option<Expr>,
+    pub body: Vec<Stmt>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct MatchArm {
+    pub pattern: Pattern,
+    pub guard: Option<Expr>,
+    pub body: Vec<Stmt>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub enum Pattern {
+    Wildcard,
+    Binding(String),
+    Literal(Expr),
+    EnumVariant(String, String),
+    Struct { ty: String, fields: Vec<(String, Pattern, Span)>, rest: bool },
+    Or(Vec<Pattern>),
 }
 
 impl Stmt {
@@ -70,11 +181,18 @@ impl Stmt {
             Stmt::Return(_, s) => *s,
             Stmt::If { span, .. } => *span,
             Stmt::For { span, .. } => *span,
+            Stmt::While { span, .. } => *span,
+            Stmt::DoWhile { span, .. } => *span,
+            Stmt::Switch { span, .. } => *span,
+            Stmt::Break(s) | Stmt::Continue(s) => *s,
             Stmt::Block(_, s) => *s,
             Stmt::PtrDecl { span, .. } => *span,
             Stmt::Unptr { span, .. } => *span,
             Stmt::RefDecl { span, .. } => *span,
             Stmt::Unref { span, .. } => *span,
+            Stmt::Match { span, .. } => *span,
+            Stmt::Try { span, .. } => *span,
+            Stmt::Throw(_, s) => *s,
         }
     }
 }
@@ -100,6 +218,7 @@ pub enum ExprKind {
     Array(Vec<Expr>),
     Index(Box<Expr>, Box<Expr>),
     Call(Box<Expr>, Vec<Expr>),
+    GenericCall(Box<Expr>, Vec<Type>, Vec<Expr>),
     Member(Box<Expr>, String),
     Binary(Box<Expr>, BinOp, Box<Expr>),
     Unary(UnOp, Box<Expr>),
@@ -107,6 +226,9 @@ pub enum ExprKind {
     Cast(Box<Expr>, Type),
     InterpolatedString(Vec<InterpPart>),
     Group(Box<Expr>),
+    Ternary(Box<Expr>, Box<Expr>, Box<Expr>),
+    StructLiteral(Type, Vec<(String, Expr, Span)>),
+    UserLiteral(Box<Expr>, String),
 }
 
 #[derive(Debug, Clone)]
@@ -120,3 +242,14 @@ pub enum InterpPart {
 pub enum BinOp { Add, Sub, Mul, Div, Mod, Eq, Ne, Lt, Le, Gt, Ge, And, Or }
 #[derive(Debug, Clone)]
 pub enum UnOp { Neg, Not }
+
+impl Type {
+    pub fn has_type_param(&self, names: &[String]) -> bool {
+        match self {
+            Type::Named(n) => names.contains(n),
+            Type::Generic(_, args) => args.iter().any(|a| a.has_type_param(names)),
+            Type::Array(inner) | Type::Ptr(inner) | Type::Ref(inner) => inner.has_type_param(names),
+            _ => false,
+        }
+    }
+}

@@ -113,8 +113,8 @@ entry = "src/main.cyz"
 
 `src/main.cyz` is a minimal program that includes `io` and prints a greeting.
 
-There is currently no manifest-driven build command; pass the entry file to `cyz`
-directly.
+Manifest-driven builds are available: `cyz build`, `cyz run`, and `cyz check` read
+`cyz.toml` (see `cyz new`).
 
 ## Compilation pipeline
 
@@ -124,10 +124,11 @@ directly.
 4. Resolve includes (recursively) and run semantic analysis:
    types, scopes, literal ranges, definite assignment, pointer/reference lifetimes, module
    visibility, include cycles, and name collisions.
-5. Generate C:
+5. Run the optimizer: integer constant folding and removal of code after terminators.
+6. Generate C:
    runtime prelude, array helpers, `.len`, typed formatting, module name mangling,
    constant folding, global hoisting, and optional `#line` directives.
-6. Invoke the C compiler to produce an executable, object file, or shared library.
+7. Invoke the C compiler to produce an executable, object file, or shared library.
 
 ## Include resolution
 

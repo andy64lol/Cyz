@@ -3,6 +3,7 @@ mod codegen;
 mod diagnostics;
 mod lexer;
 mod messages;
+mod optimize;
 mod parser;
 mod sema;
 
@@ -30,6 +31,7 @@ enum CommandLine {
     Help,
     Version,
     New(String),
+    Project { command: String, args: Vec<String> },
     Compile(CompileArgs),
 }
 
@@ -56,11 +58,20 @@ fn main() {
         CommandLine::Help => print_help(),
         CommandLine::Version => println!("{}", messages::cli_version(VERSION)),
         CommandLine::New(name) => create_project(&name),
+        CommandLine::Project { command, args } => project_command(&command, &args),
         CommandLine::Compile(a) => compile(a),
     }
 }
 
 fn parse_args(args: &[String]) -> Result<CommandLine, String> {
+    if let Some(first) = args.first() {
+        if matches!(first.as_str(), "build" | "run" | "check") {
+            return Ok(CommandLine::Project {
+                command: first.clone(),
+                args: args[1..].to_vec(),
+            });
+        }
+    }
     if args.first().map(|s| s.as_str()) == Some("new") {
         if args.len() != 2 {
             return Err(messages::cli_new_usage().to_string());
@@ -174,6 +185,10 @@ fn print_help() {
     println!("{}", messages::cli_opt_help());
     println!("{}", messages::cli_opt_version());
     println!();
+    println!("{}", messages::cli_opt_build());
+    println!("{}", messages::cli_opt_run());
+    println!("{}", messages::cli_opt_check());
+    println!();
     println!("{}", messages::cli_new_usage());
 }
 
@@ -188,7 +203,13 @@ fn compile(a: CompileArgs) {
         if a.compile_only {
             format!("{}.o", input_stem)
         } else if a.shared {
-            format!("lib{}.so", input_stem)
+            if cfg!(windows) {
+                format!("{}.dll", input_stem)
+            } else {
+                format!("lib{}.so", input_stem)
+            }
+        } else if cfg!(windows) {
+            format!("{}.exe", input_stem)
         } else {
             "a.out".to_string()
         }
@@ -210,7 +231,7 @@ fn compile(a: CompileArgs) {
         }
     };
 
-    let program = match parser::parse(&tokens) {
+    let mut program = match parser::parse(&tokens) {
         Ok(p) => p,
         Err(e) => {
             let span = tokens.last().map(|t| t.span);
@@ -223,6 +244,8 @@ fn compile(a: CompileArgs) {
         eprintln!("{}", e);
         std::process::exit(1);
     }
+
+    optimize::optimize(&mut program);
 
     let base_dir = Path::new(input_path).parent().unwrap_or(Path::new("."));
     let options = codegen::Options { include_dirs: a.include_dirs.clone(), debug: a.debug };
@@ -323,4 +346,236 @@ fn create_project(name: &str) {
         std::process::exit(1);
     }
     println!("{}", messages::cli_created_project(name));
+}
+
+// ------------------------------------------------------------------
+// Project commands: cyz build / run / check
+// ------------------------------------------------------------------
+
+struct Manifest {
+    name: String,
+    entry: String,
+    deps: Vec<PathBuf>,
+    dir: PathBuf,
+}
+
+fn find_manifest() -> Option<PathBuf> {
+    let mut cur = env::current_dir().ok()?;
+    loop {
+        let candidate = cur.join("cyz.toml");
+        if candidate.exists() {
+            return Some(candidate);
+        }
+        cur = cur.parent()?.to_path_buf();
+    }
+}
+
+fn extract_dependency_path(value: &str) -> Option<String> {
+    if let Some(pos) = value.find("path") {
+        let rest = &value[pos + 4..];
+        let rest = rest.trim_start_matches(|c: char| c == '=' || c.is_whitespace());
+        if let Some(quote) = rest.chars().next() {
+            if quote == '"' || quote == '\'' {
+                let end = rest[1..].find(quote)?;
+                return Some(rest[1..1 + end].to_string());
+            }
+        }
+    }
+    let trimmed = value.trim().trim_matches('"').trim_matches('\'');
+    if !trimmed.is_empty() && !trimmed.contains('=') {
+        return Some(trimmed.to_string());
+    }
+    None
+}
+
+fn parse_manifest(path: &Path) -> Result<Manifest, String> {
+    let text = fs::read_to_string(path).map_err(|e| messages::cli_failed_read(&path.display().to_string(), e))?;
+    let dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
+    let mut name = dir
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("project")
+        .to_string();
+    let mut entry: Option<String> = None;
+    let mut deps: Vec<PathBuf> = Vec::new();
+    let mut section = String::new();
+    for raw in text.lines() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            section = line[1..line.len() - 1].trim().to_string();
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            return Err(messages::cli_manifest_bad(line));
+        };
+        let key = key.trim();
+        let value = value.trim();
+        match section.as_str() {
+            "package" => {
+                if key == "name" {
+                    name = value.trim_matches('"').trim_matches('\'').to_string();
+                } else if key == "entry" {
+                    entry = Some(value.trim_matches('"').trim_matches('\'').to_string());
+                }
+            }
+            "dependencies" => {
+                let Some(dep) = extract_dependency_path(value) else {
+                    return Err(messages::cli_dependency_invalid(key));
+                };
+                let dep_path = {
+                    let p = PathBuf::from(&dep);
+                    if p.is_absolute() { p } else { dir.join(p) }
+                };
+                if !dep_path.exists() {
+                    return Err(messages::cli_failed_read(&dep_path.display().to_string(), "path does not exist"));
+                }
+                let include = if dep_path.join("src").exists() { dep_path.join("src") } else { dep_path };
+                deps.push(include);
+            }
+            _ => {}
+        }
+    }
+    let entry = entry.ok_or_else(messages::cli_manifest_no_entry)?;
+    Ok(Manifest { name, entry, deps, dir })
+}
+
+fn project_command(command: &str, args: &[String]) -> ! {
+    let mut release = false;
+    let mut debug = false;
+    let mut emit_c = false;
+    let mut cc: Option<String> = None;
+    let mut include_dirs: Vec<PathBuf> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        let (name, inline_value) = match arg.split_once('=') {
+            Some((n, v)) if n.starts_with("--") => (n.to_string(), Some(v.to_string())),
+            _ => (arg.clone(), None),
+        };
+        match name.as_str() {
+            "--release" => release = true,
+            "--debug" => debug = true,
+            "--emit-c" => emit_c = true,
+            "--cc" => {
+                let v = match take_value(args, &mut i, inline_value, "--cc") {
+                    Ok(v) => v,
+                    Err(e) => {
+                        eprintln!("{}", e);
+                        std::process::exit(1);
+                    }
+                };
+                cc = Some(v);
+            }
+            "-I" => {
+                let v = match take_value(args, &mut i, inline_value, "-I") {
+                    Ok(v) => v,
+                    Err(e) => {
+                        eprintln!("{}", e);
+                        std::process::exit(1);
+                    }
+                };
+                include_dirs.push(PathBuf::from(v));
+            }
+            _ if name.starts_with("-I") && name.len() > 2 => include_dirs.push(PathBuf::from(&name[2..])),
+            _ if name.starts_with('-') => {
+                eprintln!("{}", messages::cli_unknown_option(&name));
+                std::process::exit(1);
+            }
+            _ => {
+                eprintln!("{}", messages::cli_unknown_option(&name));
+                std::process::exit(1);
+            }
+        }
+        i += 1;
+    }
+
+    let Some(manifest_path) = find_manifest() else {
+        eprintln!("{}", messages::cli_manifest_missing("cyz.toml"));
+        std::process::exit(1);
+    };
+    let manifest = match parse_manifest(&manifest_path) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("{}", e);
+            std::process::exit(1);
+        }
+    };
+    let entry_path = {
+        let p = PathBuf::from(&manifest.entry);
+        if p.is_absolute() { p } else { manifest.dir.join(p) }
+    };
+    let entry_str = entry_path.to_string_lossy().to_string();
+    include_dirs.extend(manifest.deps.clone());
+
+    if command == "check" {
+        let source = match fs::read_to_string(&entry_path) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("{}", messages::cli_failed_read(&entry_str, e));
+                std::process::exit(1);
+            }
+        };
+        let tokens = match lexer::lex(&source) {
+            Ok(t) => t,
+            Err((msg, span)) => {
+                eprintln!("{}", diagnostics::render_error(&entry_str, &source, span, &msg, None));
+                std::process::exit(1);
+            }
+        };
+        let program = match parser::parse(&tokens) {
+            Ok(p) => p,
+            Err(e) => {
+                let span = tokens.last().map(|t| t.span);
+                eprintln!("{}", diagnostics::render_error(&entry_str, &source, span, &e, None));
+                std::process::exit(1);
+            }
+        };
+        if let Err(e) = sema::analyze(&program, &entry_str, &source, &include_dirs) {
+            eprintln!("{}", e);
+            std::process::exit(1);
+        }
+        println!("{}", messages::cli_check_ok(&entry_str));
+        std::process::exit(0);
+    }
+
+    let profile = if release { "release" } else { "debug" };
+    let out_dir = manifest.dir.join("target").join(profile);
+    if let Err(e) = fs::create_dir_all(&out_dir) {
+        eprintln!("{}", messages::cli_failed_write(&out_dir.display().to_string(), e));
+        std::process::exit(1);
+    }
+    let mut output = out_dir.join(&manifest.name);
+    if cfg!(windows) && env::consts::EXE_SUFFIX == ".exe" {
+        output.set_extension("exe");
+    }
+    let output_str = output.to_string_lossy().to_string();
+
+    let compile_args = CompileArgs {
+        input: Some(entry_str.clone()),
+        output: Some(output_str.clone()),
+        output_explicit: true,
+        emit_c,
+        compile_only: false,
+        shared: false,
+        cc,
+        include_dirs,
+        debug,
+    };
+    compile(compile_args);
+
+    if command == "run" {
+        println!("{}", messages::cli_running(&output_str));
+        let status = match Command::new(&output).status() {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("{}", messages::cli_failed_run_cc(e));
+                std::process::exit(1);
+            }
+        };
+        std::process::exit(status.code().unwrap_or(1));
+    }
+    std::process::exit(0);
 }

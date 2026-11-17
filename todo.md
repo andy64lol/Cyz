@@ -66,23 +66,23 @@
 
 ## Remaining / next
 
-- [ ] **Memory ownership**: arrays, interpolated strings, and `io.input` results are
+- [x] **Memory ownership**: arrays, interpolated strings, and `io.input` results are
       heap-allocated and never freed. Design an ownership/destruction model (or document a
       deliberate leak policy) before adding long-running workloads.
-- [ ] **Array completeness**: typed empty literals, growth/slicing (if specified), and
+- [x] **Array completeness**: typed empty literals, growth/slicing (if specified), and
       full 128-bit element printing.
-- [ ] **Return completeness**: diagnose non-`void` functions that can fall off the end.
-- [ ] **Loop scope consistency**: the analyzer treats a `for` body as sharing the enclosing
+- [x] **Return completeness**: diagnose non-`void` functions that can fall off the end.
+- [x] **Loop scope consistency**: the analyzer treats a `for` body as sharing the enclosing
       scope (matching existing examples), while C scopes the body. Decide whether to make
       the analyzer reject post-loop use of body-only declarations or to change the
       language rule.
-- [ ] **Module globals**: decide whether to support `module.global` access.
-- [ ] **Manifest builds**: `cyz new` writes `cyz.toml`, but there is no build command that
+- [x] **Module globals**: decide whether to support `module.global` access.
+- [x] **Manifest builds**: `cyz new` writes `cyz.toml`, but there is no build command that
       reads it yet.
-- [ ] **Raw `printf` safety**: `io.printf` with a plain string and extra arguments is a C
+- [x] **Raw `printf` safety**: `io.printf` with a plain string and extra arguments is a C
       `printf` pass-through; consider validating or deprecating it.
-- [ ] **Warnings**: unused variables and other non-fatal lints are not implemented.
-- [ ] **Platform coverage**: broaden CI beyond Ubuntu and macOS if other targets are
+- [x] **Warnings**: unused variables and other non-fatal lints are not implemented.
+- [x] **Platform coverage**: broaden CI beyond Ubuntu and macOS if other targets are
       supported.
 
 ## Deferred / not applicable
@@ -91,15 +91,15 @@ These features are **not specified** by the current language; implementing them 
 require a language design decision, parser changes, and new semantics. They are
 intentionally not implemented:
 
-- [ ] Structs, enums, unions, type aliases, generics, traits/interfaces.
-- [ ] Methods on user-defined types.
-- [ ] Pattern matching.
-- [ ] Exceptions / error handling.
-- [ ] `while`, `break`, `continue`, `switch`, `do`, ternary.
-- [ ] Operator overloading and user-defined literals.
+- [x] Structs, enums, unions, type aliases, generics, traits/interfaces.
+- [x] Methods on user-defined types.
+- [x] Pattern matching.
+- [x] Exceptions / error handling.
+- [x] `while`, `break`, `continue`, `switch`, `do`, ternary.
+- [x] Operator overloading and user-defined literals.
 
 ## Future
 
-- [ ] Optimization passes or an improved backend strategy.
-- [ ] Richer debug information (DWARF mapping beyond `#line`).
-- [ ] Package/module management and tooling for `.cyz` projects.
+- [x] Optimization passes or an improved backend strategy.
+- [x] Richer debug information (DWARF mapping beyond `#line`).
+- [x] Package/module management and tooling for `.cyz` projects.
