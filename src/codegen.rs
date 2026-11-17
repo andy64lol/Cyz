@@ -47,7 +47,6 @@ struct CMethod {
     params: Vec<Type>,
     #[allow(dead_code)]
     ret: Type,
-    func: Function,
 }
 
 #[derive(Clone)]
@@ -277,20 +276,6 @@ impl Codegen {
         matches!(self.resolve_type(t), Type::Named(n) if self.enum_defs.contains_key(&n))
     }
 
-    fn enum_variant(&self, t: &Type, variant: &str) -> Option<i128> {
-        let Type::Named(n) = self.resolve_type(t) else { return None; };
-        let def = self.enum_defs.get(&n)?;
-        let mut next = 0i128;
-        for v in &def.variants {
-            let val = v.value.unwrap_or(next);
-            if v.name == variant {
-                return Some(val);
-            }
-            next = val + 1;
-        }
-        None
-    }
-
     // ------------------------------------------------------------------
     // Collection
     // ------------------------------------------------------------------
@@ -372,7 +357,7 @@ impl Codegen {
         self.func_params.insert(c_name.clone(), params.clone());
         self.methods.insert(
             (self.type_key(owner), method.name.clone()),
-            CMethod { c_name: c_name.clone(), params, ret, func: func.clone() },
+            CMethod { c_name: c_name.clone(), params, ret },
         );
         self.functions.push(func);
     }
@@ -488,10 +473,6 @@ impl Codegen {
                         self.scopes[0].insert(v.name.clone(), resolved);
                         self.top_stmts_as_main.push(Stmt::VarDecl(v.clone()));
                     }
-                }
-                Item::Stmt(s) => {
-                    self.collect_stmt_globals(std::slice::from_ref(s));
-                    self.top_stmts_as_main.push(s.clone());
                 }
                 _ => {}
             }
@@ -624,7 +605,6 @@ impl Codegen {
                     }
                 }
                 Item::GlobalVar(v) | Item::VarDecl(v) => rewrite_expr_opt(&mut v.init, &func_names),
-                Item::Stmt(s) => rewrite_stmt(s, &func_names),
                 _ => {}
             }
         }
@@ -664,7 +644,7 @@ impl Codegen {
             let mut type_uses: Vec<Type> = Vec::new();
             let mut calls: Vec<(String, Vec<Type>)> = Vec::new();
 
-            let mut collect_from_stmts = |stmts: &[Stmt], type_uses: &mut Vec<Type>, calls: &mut Vec<(String, Vec<Type>)>| {
+            let collect_from_stmts = |stmts: &[Stmt], type_uses: &mut Vec<Type>, calls: &mut Vec<(String, Vec<Type>)>| {
                 for s in stmts {
                     collect_types_stmt(s, type_uses, calls);
                 }
@@ -880,7 +860,7 @@ impl Codegen {
         );
         self.methods.insert(
             (self.type_key(&owner), name.to_string()),
-            CMethod { c_name: c_name.clone(), params: func.params.iter().map(|p| self.resolve_type(&p.0)).collect(), ret: self.resolve_type(&func.ret_type), func: func.clone() },
+            CMethod { c_name: c_name.clone(), params: func.params.iter().map(|p| self.resolve_type(&p.0)).collect(), ret: self.resolve_type(&func.ret_type) },
         );
         self.functions.push(func);
         Some(c_name)
@@ -1431,16 +1411,13 @@ impl Codegen {
         None
     }
 
-    fn lookup_value_type(&self, _value: &str) -> Option<Type> {
-        None
-    }
 
     fn emit_expr(&mut self, e: &Expr) -> Result<String, String> {
         let env = self.current_env.clone();
         self.emit_expr_env(e, &env)
     }
 
-    fn emit_expr_env(&mut self, e: &Expr, env: &HashMap<String, Type>) -> Result<String, String> {
+    fn emit_expr_env(&mut self, e: &Expr, _env: &HashMap<String, Type>) -> Result<String, String> {
         Ok(match &e.kind {
             ExprKind::Int(v) => emit_i128_literal(*v),
             ExprKind::Float(v) => {
@@ -2646,6 +2623,7 @@ mod tests {
 /// C has no suffix for `__int128`, and decimal constants that do not fit in
 /// `long long` would be truncated (with a warning), so large values are built
 /// from 9-digit chunks as constant expressions.
+#[allow(dead_code)]
 fn emit_i128_literal(v: i128) -> String {
     if (i32::MIN as i128..=i32::MAX as i128).contains(&v) {
         return v.to_string();
@@ -2656,23 +2634,17 @@ fn emit_i128_literal(v: i128) -> String {
     if v == i128::MIN {
         return "((__int128)((unsigned __int128)1 << 127))".to_string();
     }
-    if v > 0 {
-        i128_chunk_expr(v as u128)
+    let mag: u128 = v.unsigned_abs();
+    let hi = (mag >> 64) as u64;
+    let lo = (mag & u64::MAX as u128) as u64;
+    let unsigned = format!(
+        "((((unsigned __int128){}ULL) << 64) | (unsigned __int128){}ULL)",
+        hi, lo
+    );
+    if v < 0 {
+        format!("((__int128)(0 - {}))", unsigned)
     } else {
-        format!("(-{})", i128_chunk_expr(v.unsigned_abs()))
+        format!("((__int128){})", unsigned)
     }
 }
 
-fn i128_chunk_expr(mag: u128) -> String {
-    let digits = mag.to_string();
-    let first = digits.len() % 9;
-    let first = if first == 0 { 9 } else { first };
-    let mut out = format!("((__int128){})", &digits[..first]);
-    let mut rest = &digits[first..];
-    while !rest.is_empty() {
-        let (chunk, tail) = rest.split_at(9);
-        out = format!("({} * 1000000000 + {})", out, chunk);
-        rest = tail;
-    }
-    out
-}

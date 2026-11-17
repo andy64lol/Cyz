@@ -11,9 +11,6 @@ impl Parser {
     fn new(toks: Vec<SpannedToken>) -> Self { Self { toks, pos: 0 } }
     fn peek(&self) -> &SpannedToken { self.toks.get(self.pos).unwrap_or_else(|| self.toks.last().unwrap()) }
     fn peek_kind(&self) -> &TokenKind { &self.peek().kind }
-    fn peek_at(&self, n: usize) -> &TokenKind {
-        self.toks.get(self.pos + n).map(|t| &t.kind).unwrap_or_else(|| &TokenKind::Eof)
-    }
     fn at(&self, k: &TokenKind) -> bool { std::mem::discriminant(self.peek_kind()) == std::mem::discriminant(k) }
     fn bump(&mut self) -> SpannedToken { let t = self.peek().clone(); if self.pos < self.toks.len() { self.pos += 1; } t }
     fn expect(&mut self, k: &TokenKind) -> Result<SpannedToken, String> {

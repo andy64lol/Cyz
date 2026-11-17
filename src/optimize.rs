@@ -16,7 +16,6 @@ pub fn optimize(program: &mut Program) {
                     optimize_stmts(&mut m.body);
                 }
             }
-            Item::Stmt(s) => optimize_stmt(s),
             Item::VarDecl(v) => {
                 if let Some(init) = &mut v.init {
                     optimize_expr(init);

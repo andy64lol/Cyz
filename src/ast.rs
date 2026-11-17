@@ -12,7 +12,6 @@ pub enum Item {
     GlobalVar(VarDecl),
     Export(String, Span),
     VarDecl(VarDecl),
-    Stmt(Stmt),
     Struct(StructDecl),
     Union(StructDecl),
     Enum(EnumDecl),
@@ -169,7 +168,7 @@ pub enum Pattern {
     Binding(String),
     Literal(Expr),
     EnumVariant(String, String),
-    Struct { ty: String, fields: Vec<(String, Pattern, Span)>, rest: bool },
+    Struct { ty: String, fields: Vec<(String, Pattern, Span)>, #[allow(dead_code)] rest: bool },
     Or(Vec<Pattern>),
 }
 
@@ -243,13 +242,4 @@ pub enum BinOp { Add, Sub, Mul, Div, Mod, Eq, Ne, Lt, Le, Gt, Ge, And, Or }
 #[derive(Debug, Clone)]
 pub enum UnOp { Neg, Not }
 
-impl Type {
-    pub fn has_type_param(&self, names: &[String]) -> bool {
-        match self {
-            Type::Named(n) => names.contains(n),
-            Type::Generic(_, args) => args.iter().any(|a| a.has_type_param(names)),
-            Type::Array(inner) | Type::Ptr(inner) | Type::Ref(inner) => inner.has_type_param(names),
-            _ => false,
-        }
-    }
-}
+// Type helpers live in sema/codegen as needed.

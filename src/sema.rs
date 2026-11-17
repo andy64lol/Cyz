@@ -40,11 +40,13 @@ struct FuncSig {
     params: Vec<Type>,
     #[allow(dead_code)]
     span: Span,
+    #[allow(dead_code)]
     generics: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
 struct StructDef {
+    #[allow(dead_code)]
     name: String,
     generics: Vec<String>,
     fields: Vec<(String, Type, Span)>,
@@ -53,6 +55,7 @@ struct StructDef {
 
 #[derive(Debug, Clone)]
 struct EnumDef {
+    #[allow(dead_code)]
     name: String,
     variants: Vec<(String, i128, Span)>,
 }
@@ -457,12 +460,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn mark_read(&mut self, name: &str) {
-        if let Some(sym) = self.scopes.last_mut().and_then(|s| s.vars.get_mut(name)) {
-            sym.read = true;
-        }
-    }
-
     // ------------------------------------------------------------------
     // Type resolution and registry helpers
     // ------------------------------------------------------------------
@@ -575,10 +572,6 @@ impl<'a> Analyzer<'a> {
         self.is_struct(ty) || self.is_union(ty) || self.is_enum(ty)
     }
 
-    fn enum_variant(&self, ty: &Type, variant: &str) -> Option<i128> {
-        let Type::Named(n) = self.resolve_type(ty) else { return None; };
-        self.enums.get(&n)?.variants.iter().find(|(v, _, _)| v == variant).map(|(_, val, _)| *val)
-    }
 
     fn find_method(&self, owner: &Type, name: &str) -> Option<FuncSig> {
         let owner = self.resolve_type(owner);
@@ -605,17 +598,6 @@ impl<'a> Analyzer<'a> {
         None
     }
 
-    fn find_method_def(&self, owner: &Type, name: &str) -> Option<&MethodDef> {
-        let owner = self.resolve_type(owner);
-        self.methods.iter().find(|def| {
-            if def.name != name {
-                return false;
-            }
-            let def_owner = self.resolve_type(&def.owner);
-            types_exact_eq(&def_owner, &owner)
-                || matches!((&def_owner, &owner), (Type::Generic(a, x), Type::Generic(b, y)) if a == b && x.len() == y.len())
-        })
-    }
 }
 
 fn substitute_type(t: &Type, map: &HashMap<String, Type>) -> Type {
@@ -2604,7 +2586,7 @@ impl<'a> Analyzer<'a> {
                 Type::Array(inner) => Some(*inner),
                 _ => None,
             },
-            ExprKind::Call(callee, args) => {
+            ExprKind::Call(callee, _args) => {
                 if let ExprKind::Ident(name) = &callee.kind {
                     if name == "input" {
                         return Some(Type::String);
@@ -2748,7 +2730,6 @@ pub fn analyze(program: &Program, filename: &str, source: &str, include_dirs: &[
                     a.analyze_function(m, Some(owner.clone()), &[im.generics.clone(), m.generics.clone()].concat());
                 }
             }
-            Item::Stmt(s) => a.analyze_stmt(s),
             Item::Include(_, _) | Item::Export(_, _) | Item::Struct(_) | Item::Union(_)
             | Item::Enum(_) | Item::TypeAlias(_) | Item::Trait(_) | Item::Literal(_) => {}
         }
@@ -2761,7 +2742,6 @@ pub fn analyze(program: &Program, filename: &str, source: &str, include_dirs: &[
             Item::Function(f) => f.span,
             Item::GlobalVar(v) => v.span,
             Item::VarDecl(v) => v.span,
-            Item::Stmt(s) => s.span(),
             Item::Include(_, s) | Item::Export(_, s) => *s,
             Item::Struct(s) | Item::Union(s) => s.span,
             Item::Enum(e) => e.span,
