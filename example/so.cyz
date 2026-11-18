@@ -1,0 +1,17 @@
+include io.so;
+include math.so;
+
+extern "C" {
+    void cyz_io_printf(string fmt, ...);
+}
+extern "C" {
+    string cyz_io_input();
+}
+extern "C" {
+    float64 cyz_math_sqrt(float64 x);
+}
+
+int main() {
+    cyz_io_printf("sqrt(16) = %f\n", cyz_math_sqrt(16.0));
+    return 0;
+}
