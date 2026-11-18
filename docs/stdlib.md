@@ -195,3 +195,19 @@ No other standard modules are currently shipped. Additional modules should be ad
 - `math.abs(x)` (int32), `math.floor(x)`, `math.ceil(x)`
 
 Backed by the C++ standard library (`stdlib/math.cpp`).
+
+## strings
+
+`include strings;`
+
+- `strings.length(s)` — byte length of a string.
+- `strings.compare(a, b)` — `strcmp`-style ordering.
+- `strings.concat(a, b)` — concatenate two strings.
+
+## random
+
+`include random;`
+
+- `random.rand()` — pseudo-random integer.
+- `random.srand(seed)` — seed the generator.
+- `random.rand_range(lo, hi)` — inclusive range.

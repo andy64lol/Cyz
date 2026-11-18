@@ -1,0 +1,20 @@
+// Cyz standard library: random
+extern "C" {
+    int32 cyz_rand();
+}
+extern "C" {
+    void cyz_srand(uint32 seed);
+}
+extern "C" {
+    int32 cyz_rand_range(int32 lo, int32 hi);
+}
+
+include random.so;
+
+int32 rand() { return cyz_rand(); }
+void srand(uint32 seed) { cyz_srand(seed); }
+int32 rand_range(int32 lo, int32 hi) { return cyz_rand_range(lo, hi); }
+
+export rand;
+export srand;
+export rand_range;

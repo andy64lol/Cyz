@@ -1,0 +1,21 @@
+// Cyz standard library: strings
+// String helpers backed by the C++ standard library.
+extern "C" {
+    int32 cyz_str_len(string s);
+}
+extern "C" {
+    int32 cyz_str_cmp(string a, string b);
+}
+extern "C" {
+    string cyz_str_concat(string a, string b);
+}
+
+include strings.so;
+
+int32 length(string s) { return cyz_str_len(s); }
+int32 compare(string a, string b) { return cyz_str_cmp(a, b); }
+string concat(string a, string b) { return cyz_str_concat(a, b); }
+
+export length;
+export compare;
+export concat;
