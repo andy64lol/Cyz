@@ -39,6 +39,7 @@ impl Parser {
         match self.peek_kind() {
             TokenKind::Include => self.parse_include(),
             TokenKind::Export => self.parse_export(),
+            TokenKind::Extern => self.parse_extern(),
             TokenKind::Struct => self.parse_struct(false),
             TokenKind::Union => self.parse_struct(true),
             TokenKind::Enum => self.parse_enum(),
@@ -276,6 +277,39 @@ impl Parser {
         let (name, _) = self.eat_ident()?;
         let end = self.expect(&TokenKind::Semi)?.span;
         Ok(Item::Export(name, start.merge(end)))
+    }
+
+    fn parse_extern(&mut self) -> Result<Item, String> {
+        let start = self.expect(&TokenKind::Extern)?.span;
+        let abi = match self.peek_kind().clone() {
+            TokenKind::Str(s) => { self.bump(); s }
+            _ => return Err(crate::messages::parse_expected("string ABI", &format!("{:?}", self.peek_kind()))),
+        };
+        self.expect(&TokenKind::LBrace)?;
+        // Allow multiple declarations inside the block.
+        let first: Option<Item> = None;
+        // We only support a single declaration per extern block for now; collect via Vec not possible in Item.
+        // Instead, parse one declaration and return it; multiple extern blocks are allowed.
+        let ret = self.parse_type()?;
+        let (name, nspan) = self.eat_ident()?;
+        self.expect(&TokenKind::LParen)?;
+        let mut params = Vec::new();
+        if !matches!(self.peek_kind(), TokenKind::RParen) {
+            loop {
+                let pty = self.parse_type()?;
+                let (pname, pspan) = self.eat_ident()?;
+                params.push((pty, pname, pspan));
+                if matches!(self.peek_kind(), TokenKind::Comma) { self.bump(); } else { break; }
+            }
+        }
+        self.expect(&TokenKind::RParen)?;
+        let semi = self.expect(&TokenKind::Semi)?;
+        let end = semi.span;
+        let decl = Item::Extern(ExternDecl { abi, ret_type: ret, name, params, span: start.merge(end) });
+        self.expect(&TokenKind::RBrace)?;
+        let _ = nspan;
+        let _ = first;
+        Ok(decl)
     }
 
     fn parse_type(&mut self) -> Result<Type, String> {

@@ -9,6 +9,7 @@ pub struct Program {
 pub enum Item {
     Include(String, Span),
     Function(Function),
+    Extern(ExternDecl),
     GlobalVar(VarDecl),
     Export(String, Span),
     VarDecl(VarDecl),
@@ -31,6 +32,16 @@ pub struct Function {
     pub span: Span,
     /// Source file/source text for functions loaded from included modules.
     pub origin: Option<(String, String)>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ExternDecl {
+    #[allow(dead_code)]
+    pub abi: String,
+    pub ret_type: Type,
+    pub name: String,
+    pub params: Vec<(Type, String, Span)>,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone)]

@@ -66,6 +66,7 @@ struct Codegen {
     include_stack: Vec<PathBuf>,
     module_paths: HashMap<String, PathBuf>,
     functions: Vec<Function>,
+    externs: Vec<ExternDecl>,
     inst_funcs: Vec<InstFunc>,
     generic_funcs: HashMap<String, Function>,
     generic_call_names: HashMap<(String, String), String>,
@@ -106,6 +107,7 @@ impl Codegen {
             include_stack: Vec::new(),
             module_paths: HashMap::new(),
             functions: Vec::new(),
+            externs: Vec::new(),
             inst_funcs: Vec::new(),
             generic_funcs: HashMap::new(),
             generic_call_names: HashMap::new(),
@@ -462,6 +464,11 @@ impl Codegen {
                     self.register_function(f);
                 }
                 Item::GlobalVar(v) => self.add_global(v, false),
+                Item::Extern(e) => {
+                    self.func_ret.insert(e.name.clone(), self.resolve_type(&e.ret_type));
+                    self.func_params.insert(e.name.clone(), e.params.iter().map(|p| self.resolve_type(&p.0)).collect());
+                    self.externs.push(e.clone());
+                },
                 Item::Export(name, _) => {
                     self.exports.insert(name.clone());
                 }
@@ -894,6 +901,21 @@ impl Codegen {
             out.push_str(";\n");
         }
         out.push('\n');
+
+        for e in &self.externs.clone() {
+            out.push_str(&format!("extern {} {}(", self.cty(&self.resolve_type(&e.ret_type)), e.name));
+            for (i, (ty, nm, _)) in e.params.iter().enumerate() {
+                if i > 0 { out.push_str(", "); }
+                out.push_str(&format!("{} {}", self.cty(&self.resolve_type(ty)), nm));
+            }
+            if e.params.is_empty() {
+                out.push_str("void");
+            }
+            out.push_str(");\n");
+        }
+        if !self.externs.is_empty() {
+            out.push('\n');
+        }
 
         for g in &self.globals.clone() {
             let env = HashMap::new();

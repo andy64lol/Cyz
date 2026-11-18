@@ -1068,6 +1068,28 @@ impl<'a> Analyzer<'a> {
         }
     }
 
+    fn register_externs(&mut self, program: &Program) {
+        for item in &program.items {
+            if let Item::Extern(e) = item {
+                self.check_type_known(&e.ret_type, e.span);
+                for (ty, _, sp) in &e.params {
+                    self.check_type_known(ty, *sp);
+                }
+                let sig = FuncSig {
+                    ret: self.resolve_type(&e.ret_type),
+                    params: e.params.iter().map(|p| self.resolve_type(&p.0)).collect(),
+                    span: e.span,
+                    generics: Vec::new(),
+                };
+                if self.funcs.contains_key(&e.name) || self.generic_funcs.contains_key(&e.name) {
+                    self.err(e.span, crate::messages::sema_duplicate_decl(&e.name));
+                } else {
+                    self.funcs.insert(e.name.clone(), sig);
+                }
+            }
+        }
+    }
+
     fn register_traits(&mut self, program: &Program) {
         for item in &program.items {
             if let Item::Trait(t) = item {
@@ -2717,6 +2739,7 @@ pub fn analyze(program: &Program, filename: &str, source: &str, include_dirs: &[
     let mut a = Analyzer::new(filename, source, base_dir.clone(), include_dirs.to_vec());
     a.load_includes(program, &base_dir);
     a.register_types(program);
+    a.register_externs(program);
     a.register_traits(program);
     a.register_impls(program);
     a.register_signatures(program);
@@ -2744,7 +2767,7 @@ pub fn analyze(program: &Program, filename: &str, source: &str, include_dirs: &[
                     a.analyze_function(m, Some(owner.clone()), &[im.generics.clone(), m.generics.clone()].concat());
                 }
             }
-            Item::Include(_, _) | Item::Export(_, _) | Item::Struct(_) | Item::Union(_)
+            Item::Include(_, _) | Item::Export(_, _) | Item::Extern(_) | Item::Struct(_) | Item::Union(_)
             | Item::Enum(_) | Item::TypeAlias(_) | Item::Trait(_) | Item::Literal(_) => {}
         }
     }
@@ -2757,6 +2780,7 @@ pub fn analyze(program: &Program, filename: &str, source: &str, include_dirs: &[
             Item::GlobalVar(v) => v.span,
             Item::VarDecl(v) => v.span,
             Item::Include(_, s) | Item::Export(_, s) => *s,
+            Item::Extern(e) => e.span,
             Item::Struct(s) | Item::Union(s) => s.span,
             Item::Enum(e) => e.span,
             Item::TypeAlias(t) => t.span,
