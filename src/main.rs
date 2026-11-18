@@ -216,7 +216,8 @@ fn find_stdlib_cpp() -> Vec<PathBuf> {
             for e in entries.flatten() {
                 let p = e.path();
                 if p.extension().and_then(|x| x.to_str()) == Some("cpp") {
-                    if !out.iter().any(|x| x == &p) { out.push(p); }
+                    let name = p.file_name();
+                    if !out.iter().any(|x| x.file_name() == name) { out.push(p); }
                 }
             }
         }
