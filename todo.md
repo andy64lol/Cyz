@@ -7,7 +7,6 @@
 - [ ] **Pattern guards with complex expressions** and exhaustiveness for arrays/structs.
 - [ ] **Package manager** and remote dependency resolution.
 - [ ] **Incremental compilation and caching**.
-- [ ] **REPL / interpreter mode**.
 - [ ] **Language server (LSP)** and editor integration.
 - [ ] **Formatter** (`cyz fmt`) and linter.
 
@@ -28,7 +27,6 @@
 - [ ] **Graphics/game** stdlib (raylib-style) with handles.
 - [ ] **TUI** stdlib module.
 - [ ] **Benchmark harness** (`make bench`).
-- [ ] **Windows support** via MSYS2/MinGW and Win32 FFI.
 - [ ] **AUR / packaging** (already PKGBUILD; publish).
 - [ ] **Authenticode signing** for Windows binaries/installers.
 
