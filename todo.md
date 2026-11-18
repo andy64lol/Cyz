@@ -1,4 +1,36 @@
-# Cyz Compiler TODO
+## Future language features (not yet implemented)
+
+- [ ] **Closures / lambda expressions** and function values.
+- [ ] **Macros / compile-time metaprogramming**.
+- [ ] **Async/await and concurrency primitives**.
+- [ ] **Dynamic dispatch / vtables** for traits (currently monomorphized).
+- [ ] **Pattern guards with complex expressions** and exhaustiveness for arrays/structs.
+- [ ] **Package manager** and remote dependency resolution.
+- [ ] **Incremental compilation and caching**.
+- [ ] **REPL / interpreter mode**.
+- [ ] **Language server (LSP)** and editor integration.
+- [ ] **Formatter** (`cyz fmt`) and linter.
+
+## Borrowed from Lynxer (future work)
+
+- [ ] **Language server (LSP)** and editor integrations (Zed/VS Code).
+- [ ] **Debugger** (`--debug` runtime) and source-level debugging.
+- [ ] **Macros** and file-scoped public macros.
+- [ ] **First-class functions and closures** with inferred generic parameters.
+- [ ] **Templates / classes** with inheritance (`extends`, `super`).
+- [ ] **Enums with payloads** and pattern matching on payloads.
+- [ ] **Tuples and lists** as first-class values.
+- [ ] **importAs** — import a module under a custom alias.
+- [ ] **Async I/O** and networking stdlib (TCP, HTTP, sockets).
+- [ ] **File system, process, and OS stdlib** modules.
+- [ ] **JSON, CSV, regex, encoding, compress, crypto** stdlib modules.
+- [ ] **SQLite and database** stdlib module.
+- [ ] **Graphics/game** stdlib (raylib-style) with handles.
+- [ ] **TUI** stdlib module.
+- [ ] **Benchmark harness** (`make bench`).
+- [ ] **Windows support** via MSYS2/MinGW and Win32 FFI.
+- [ ] **AUR / packaging** (already PKGBUILD; publish).
+- [ ] **Authenticode signing** for Windows binaries/installers.
 
 ## Completed
 
@@ -103,16 +135,3 @@ intentionally not implemented:
 - [x] Optimization passes or an improved backend strategy.
 - [x] Richer debug information (DWARF mapping beyond `#line`).
 - [x] Package/module management and tooling for `.cyz` projects.
-
-## Future language features (not yet implemented)
-
-- [ ] **Closures / lambda expressions** and function values.
-- [ ] **Macros / compile-time metaprogramming**.
-- [ ] **Async/await and concurrency primitives**.
-- [ ] **Dynamic dispatch / vtables** for traits (currently monomorphized).
-- [ ] **Pattern guards with complex expressions** and exhaustiveness for arrays/structs.
-- [ ] **Package manager** and remote dependency resolution.
-- [ ] **Incremental compilation and caching**.
-- [ ] **REPL / interpreter mode**.
-- [ ] **Language server (LSP)** and editor integration.
-- [ ] **Formatter** (`cyz fmt`) and linter.
