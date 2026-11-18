@@ -186,3 +186,12 @@ follow the `--lang` / `CYZ_LANG` selection at compile time.
 
 No other standard modules are currently shipped. Additional modules should be added under
 `stdlib/` and documented here.
+
+## math
+
+`include math;`
+
+- `math.sqrt(x)`, `math.pow(a, b)`, `math.sin(x)`, `math.cos(x)`, `math.tan(x)`
+- `math.abs(x)` (int32), `math.floor(x)`, `math.ceil(x)`
+
+Backed by the C++ standard library (`stdlib/math.cpp`).

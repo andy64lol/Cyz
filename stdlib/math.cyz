@@ -1,0 +1,44 @@
+// Cyz standard library: math
+// Mathematical helpers backed by the C++ standard library (stdlib/math.cpp).
+extern "C" {
+    float64 cyz_math_sqrt(float64 x);
+}
+extern "C" {
+    float64 cyz_math_pow(float64 a, float64 b);
+}
+extern "C" {
+    float64 cyz_math_sin(float64 x);
+}
+extern "C" {
+    float64 cyz_math_cos(float64 x);
+}
+extern "C" {
+    float64 cyz_math_tan(float64 x);
+}
+extern "C" {
+    int32 cyz_math_abs(int32 x);
+}
+extern "C" {
+    float64 cyz_math_floor(float64 x);
+}
+extern "C" {
+    float64 cyz_math_ceil(float64 x);
+}
+
+float64 sqrt(float64 x) { return cyz_math_sqrt(x); }
+float64 pow(float64 a, float64 b) { return cyz_math_pow(a, b); }
+float64 sin(float64 x) { return cyz_math_sin(x); }
+float64 cos(float64 x) { return cyz_math_cos(x); }
+float64 tan(float64 x) { return cyz_math_tan(x); }
+int32 abs(int32 x) { return cyz_math_abs(x); }
+float64 floor(float64 x) { return cyz_math_floor(x); }
+float64 ceil(float64 x) { return cyz_math_ceil(x); }
+
+export sqrt;
+export pow;
+export sin;
+export cos;
+export tan;
+export abs;
+export floor;
+export ceil;

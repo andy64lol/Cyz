@@ -193,28 +193,35 @@ fn print_help() {
 }
 
 
-fn find_io_cpp() -> Option<PathBuf> {
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    let mut push = |p: PathBuf| {
-        if !candidates.iter().any(|x| x == &p) { candidates.push(p); }
+fn find_stdlib_cpp() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    let mut push_dir = |d: PathBuf| {
+        if !dirs.iter().any(|x| x == &d) { dirs.push(d); }
     };
     if let Ok(cwd) = env::current_dir() {
-        push(cwd.join("stdlib").join("io.cpp"));
-        push(cwd.join("io.cpp"));
+        push_dir(cwd.join("stdlib"));
     }
-    // exe-relative
     if let Ok(exe) = env::current_exe() {
         let mut cur = exe.parent().map(|p| p.to_path_buf());
         for _ in 0..4 {
             let Some(d) = cur else { break; };
-            push(d.join("stdlib").join("io.cpp"));
-            push(d.join("io.cpp"));
+            push_dir(d.join("stdlib"));
             cur = d.parent().map(|p| p.to_path_buf());
         }
     }
-    // source tree relative
-    push(PathBuf::from("stdlib").join("io.cpp"));
-    candidates.into_iter().find(|p| p.exists())
+    push_dir(PathBuf::from("stdlib"));
+    let mut out: Vec<PathBuf> = Vec::new();
+    for d in dirs {
+        if let Ok(entries) = std::fs::read_dir(&d) {
+            for e in entries.flatten() {
+                let p = e.path();
+                if p.extension().and_then(|x| x.to_str()) == Some("cpp") {
+                    if !out.iter().any(|x| x == &p) { out.push(p); }
+                }
+            }
+        }
+    }
+    out
 }
 
 fn compile(a: CompileArgs) {
@@ -307,18 +314,20 @@ fn compile(a: CompileArgs) {
         .clone()
         .or_else(|| env::var("CYZ_CC").ok().filter(|s| !s.is_empty()))
         .unwrap_or_else(|| "cc".to_string());
-    // Compile the C++ I/O backend (if available) and link it.
-    let io_obj: Option<PathBuf> = find_io_cpp().and_then(|cpp| {
-        let obj = std::env::temp_dir().join("cyz_io.o");
+    // Compile every C++ backend in stdlib/ and link them.
+    let mut cpp_objs: Vec<PathBuf> = Vec::new();
+    for (i, cpp) in find_stdlib_cpp().into_iter().enumerate() {
+        let obj = std::env::temp_dir().join(format!("cyz_cpp_{}.o", i));
         let status = Command::new("c++")
             .args(["-c", "-O2", "-fPIC", "-std=c++17"])
             .arg(&cpp)
             .arg("-o")
             .arg(&obj)
-            .status()
-            .ok()?;
-        if status.success() { Some(obj) } else { None }
-    });
+            .status();
+        if status.map(|s| s.success()).unwrap_or(false) {
+            cpp_objs.push(obj);
+        }
+    }
 
     let mut cmd = Command::new(&cc);
     if a.debug {
@@ -336,7 +345,8 @@ fn compile(a: CompileArgs) {
                 args.push(format!("-Wl,-rpath,{}", parent.display()));
             }
         }
-        if let Some(obj) = &io_obj { args.push(obj.to_string_lossy().to_string()); }
+        for obj in &cpp_objs { args.push(obj.to_string_lossy().to_string()); }
+        args.push("-lm".to_string());
         args.push("-o".to_string());
         args.push(output.clone());
         cmd.args(args);
@@ -348,7 +358,8 @@ fn compile(a: CompileArgs) {
                 args.push(format!("-Wl,-rpath,{}", parent.display()));
             }
         }
-        if let Some(obj) = &io_obj { args.push(obj.to_string_lossy().to_string()); }
+        for obj in &cpp_objs { args.push(obj.to_string_lossy().to_string()); }
+        args.push("-lm".to_string());
         args.push("-o".to_string());
         args.push(output.clone());
         cmd.args(args);
