@@ -541,11 +541,59 @@ impl Codegen {
     }
 
     fn handle_include(&mut self, name: &str, dir: &Path, _span: diagnostics::Span) -> Result<(), String> {
-        let Some(path) = self.resolve_include_path(name, dir) else {
-            return Err(messages::codegen_could_not_find_include(name));
+        // Resolve the native library path, building from a sibling .cpp if needed.
+        let path = self.resolve_include_path(name, dir);
+        let p = PathBuf::from(name);
+        let is_native = p.extension().and_then(|e| e.to_str()).map(|e| matches!(e, "so" | "a" | "o" | "dylib" | "dll")).unwrap_or(false);
+        let path = if is_native {
+            let resolved = path.unwrap_or_else(|| {
+                // try resolve without existence by joining dir
+                dir.join(name)
+            });
+            // if missing, build from .cpp
+            if !resolved.exists() {
+                let cpp = resolved.with_extension("cpp");
+                let cpp = if cpp.exists() { cpp } else { dir.join(Path::new(name).with_extension("cpp")) };
+                if cpp.exists() {
+                    let status = std::process::Command::new("c++")
+                        .args(["-shared", "-fPIC", "-O2", "-std=c++17"])
+                        .arg(&cpp)
+                        .arg("-o")
+                        .arg(&resolved)
+                        .status();
+                    if !status.map(|s| s.success()).unwrap_or(false) {
+                        return Err(messages::codegen_could_not_find_include(name));
+                    }
+                } else {
+                    return Err(messages::codegen_could_not_find_include(name));
+                }
+            }
+            resolved
+        } else {
+            let Some(path) = path else {
+                return Err(messages::codegen_could_not_find_include(name));
+            };
+            path
         };
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
         if matches!(ext, "so" | "a" | "o" | "dylib" | "dll") {
+            // Build from a sibling .cpp if the native lib is missing.
+            if !path.exists() {
+                let cpp = path.with_extension("cpp");
+                if cpp.exists() {
+                    let status = std::process::Command::new("c++")
+                        .args(["-shared", "-fPIC", "-O2", "-std=c++17"])
+                        .arg(&cpp)
+                        .arg("-o")
+                        .arg(&path)
+                        .status();
+                    if !status.map(|s| s.success()).unwrap_or(false) {
+                        return Err(messages::codegen_could_not_find_include(name));
+                    }
+                } else {
+                    return Err(messages::codegen_could_not_find_include(name));
+                }
+            }
             self.link_inputs.push(path);
             return Ok(());
         }

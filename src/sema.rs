@@ -865,6 +865,10 @@ impl<'a> Analyzer<'a> {
     }
 
     fn load_include(&mut self, name: &str, dir: &Path, span: Span) {
+        let ext = Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or("");
+        if matches!(ext, "so" | "a" | "o" | "dylib" | "dll") {
+            return;
+        }
         let Some(path) = self.resolve_include_path(name, dir) else {
             return;
         };

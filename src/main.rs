@@ -193,37 +193,6 @@ fn print_help() {
 }
 
 
-fn find_stdlib_cpp() -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = Vec::new();
-    let mut push_dir = |d: PathBuf| {
-        if !dirs.iter().any(|x| x == &d) { dirs.push(d); }
-    };
-    if let Ok(cwd) = env::current_dir() {
-        push_dir(cwd.join("stdlib"));
-    }
-    if let Ok(exe) = env::current_exe() {
-        let mut cur = exe.parent().map(|p| p.to_path_buf());
-        for _ in 0..4 {
-            let Some(d) = cur else { break; };
-            push_dir(d.join("stdlib"));
-            cur = d.parent().map(|p| p.to_path_buf());
-        }
-    }
-    push_dir(PathBuf::from("stdlib"));
-    let mut out: Vec<PathBuf> = Vec::new();
-    for d in dirs {
-        if let Ok(entries) = std::fs::read_dir(&d) {
-            for e in entries.flatten() {
-                let p = e.path();
-                if p.extension().and_then(|x| x.to_str()) == Some("cpp") {
-                    let name = p.file_name();
-                    if !out.iter().any(|x| x.file_name() == name) { out.push(p); }
-                }
-            }
-        }
-    }
-    out
-}
 
 fn compile(a: CompileArgs) {
     let input_path = a.input.as_deref().unwrap_or("");
@@ -282,7 +251,7 @@ fn compile(a: CompileArgs) {
 
     let base_dir = Path::new(input_path).parent().unwrap_or(Path::new("."));
     let options = codegen::Options { include_dirs: a.include_dirs.clone(), debug: a.debug };
-    let (c_code, link_inputs) = match codegen::generate(&program, base_dir, input_path, &source, &options) {
+    let (c_code, mut link_inputs) = match codegen::generate(&program, base_dir, input_path, &source, &options) {
         Ok(x) => x,
         Err(e) => {
             eprintln!("{}", e);
@@ -304,6 +273,40 @@ fn compile(a: CompileArgs) {
         return;
     }
 
+    // Ensure core C++ backends are available and linked.
+    let stdlib_dir = {
+        let mut dirs: Vec<PathBuf> = Vec::new();
+        if let Ok(cwd) = env::current_dir() { dirs.push(cwd.join("stdlib")); }
+        if let Ok(exe) = env::current_exe() {
+            let mut cur = exe.parent().map(|p| p.to_path_buf());
+            for _ in 0..4 {
+                let Some(d) = cur else { break; };
+                dirs.push(d.join("stdlib"));
+                cur = d.parent().map(|p| p.to_path_buf());
+            }
+        }
+        dirs.push(PathBuf::from("stdlib"));
+        dirs.into_iter().find(|d| d.exists())
+    };
+    if let Some(dir) = &stdlib_dir {
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for e in entries.flatten() {
+                let cpp = e.path();
+                if cpp.extension().and_then(|x| x.to_str()) == Some("cpp") {
+                    let so = cpp.with_extension("so");
+                    if !so.exists() {
+                        let _ = Command::new("c++")
+                            .args(["-shared", "-fPIC", "-O2", "-std=c++17"])
+                            .arg(&cpp).arg("-o").arg(&so).status();
+                    }
+                    if so.exists() && !link_inputs.iter().any(|x| x == &so) {
+                        link_inputs.push(so);
+                    }
+                }
+            }
+        }
+    }
+
     let c_path = format!("{}.c", output);
     if let Err(e) = fs::write(&c_path, &c_code) {
         eprintln!("{}", messages::cli_failed_write(&c_path, e));
@@ -315,20 +318,6 @@ fn compile(a: CompileArgs) {
         .clone()
         .or_else(|| env::var("CYZ_CC").ok().filter(|s| !s.is_empty()))
         .unwrap_or_else(|| "cc".to_string());
-    // Compile every C++ backend in stdlib/ and link them.
-    let mut cpp_objs: Vec<PathBuf> = Vec::new();
-    for (i, cpp) in find_stdlib_cpp().into_iter().enumerate() {
-        let obj = std::env::temp_dir().join(format!("cyz_cpp_{}.o", i));
-        let status = Command::new("c++")
-            .args(["-c", "-O2", "-fPIC", "-std=c++17"])
-            .arg(&cpp)
-            .arg("-o")
-            .arg(&obj)
-            .status();
-        if status.map(|s| s.success()).unwrap_or(false) {
-            cpp_objs.push(obj);
-        }
-    }
 
     let mut cmd = Command::new(&cc);
     if a.debug {
@@ -346,7 +335,6 @@ fn compile(a: CompileArgs) {
                 args.push(format!("-Wl,-rpath,{}", parent.display()));
             }
         }
-        for obj in &cpp_objs { args.push(obj.to_string_lossy().to_string()); }
         args.push("-lm".to_string());
         args.push("-o".to_string());
         args.push(output.clone());
@@ -359,7 +347,6 @@ fn compile(a: CompileArgs) {
                 args.push(format!("-Wl,-rpath,{}", parent.display()));
             }
         }
-        for obj in &cpp_objs { args.push(obj.to_string_lossy().to_string()); }
         args.push("-lm".to_string());
         args.push("-o".to_string());
         args.push(output.clone());
