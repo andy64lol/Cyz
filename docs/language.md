@@ -7,6 +7,7 @@ the precise grammar and rule-by-rule semantics, see [the specification](spec.md)
 
 ```cyz
 include io;
+include mylib/math as math;  // import under an alias
 
 int main() {
     io.printf("Hello World!\n");

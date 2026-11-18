@@ -12,7 +12,6 @@
 
 ## Borrowed from Lynxer (future work)
 
-- [ ] **Language server (LSP)** and editor integrations (Zed/VS Code).
 - [ ] **Debugger** (`--debug` runtime) and source-level debugging.
 - [ ] **Macros** and file-scoped public macros.
 - [ ] **First-class functions and closures** with inferred generic parameters.

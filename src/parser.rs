@@ -39,7 +39,6 @@ impl Parser {
         match self.peek_kind() {
             TokenKind::Include => self.parse_include(),
             TokenKind::Export => self.parse_export(),
-            TokenKind::ImportAs => self.parse_import_as(),
             TokenKind::Extern => self.parse_extern(),
             TokenKind::Struct => self.parse_struct(false),
             TokenKind::Union => self.parse_struct(true),
@@ -258,38 +257,31 @@ impl Parser {
     fn parse_include(&mut self) -> Result<Item, String> {
         let start = self.expect(&TokenKind::Include)?.span;
         let mut name = String::new();
-        let mut end;
         loop {
+            if matches!(self.peek_kind(), TokenKind::As | TokenKind::Semi) {
+                break;
+            }
             let t = self.bump();
-            end = t.span;
             match t.kind {
                 TokenKind::Ident(s) => name.push_str(&s),
                 TokenKind::Dot => name.push('.'),
                 TokenKind::Slash => name.push('/'),
-                TokenKind::Semi => break,
                 other => return Err(crate::messages::parse_unexpected_in_include(&format!("{:?}", other))),
             }
         }
-        Ok(Item::Include(name, start.merge(end)))
-    }
-
-    fn parse_import_as(&mut self) -> Result<Item, String> {
-        let start = self.expect(&TokenKind::ImportAs)?.span;
-        self.expect(&TokenKind::LParen)?;
-        let module = match self.peek_kind().clone() {
-            TokenKind::Str(s) => { self.bump(); s }
-            TokenKind::Ident(s) => { self.bump(); s }
-            _ => return Err(crate::messages::parse_expected("module name", &format!("{:?}", self.peek_kind()))),
+        let alias = if matches!(self.peek_kind(), TokenKind::As) {
+            self.bump();
+            let (a, _) = self.eat_ident()?;
+            Some(a)
+        } else {
+            None
         };
-        self.expect(&TokenKind::Comma)?;
-        let alias = match self.peek_kind().clone() {
-            TokenKind::Str(s) => { self.bump(); s }
-            TokenKind::Ident(s) => { self.bump(); s }
-            _ => return Err(crate::messages::parse_expected("alias", &format!("{:?}", self.peek_kind()))),
-        };
-        let end = self.expect(&TokenKind::RParen)?.span;
-        self.expect(&TokenKind::Semi)?;
-        Ok(Item::ImportAs(module, alias, start.merge(end)))
+        let semi_span = self.expect(&TokenKind::Semi)?.span;
+        if let Some(alias) = alias {
+            Ok(Item::ImportAs(name, alias, start.merge(semi_span)))
+        } else {
+            Ok(Item::Include(name, start.merge(semi_span)))
+        }
     }
 
     fn parse_export(&mut self) -> Result<Item, String> {
@@ -306,12 +298,8 @@ impl Parser {
             _ => return Err(crate::messages::parse_expected("string ABI", &format!("{:?}", self.peek_kind()))),
         };
         self.expect(&TokenKind::LBrace)?;
-        // Allow multiple declarations inside the block.
-        let first: Option<Item> = None;
-        // We only support a single declaration per extern block for now; collect via Vec not possible in Item.
-        // Instead, parse one declaration and return it; multiple extern blocks are allowed.
         let ret = self.parse_type()?;
-        let (name, nspan) = self.eat_ident()?;
+        let (name, _) = self.eat_ident()?;
         self.expect(&TokenKind::LParen)?;
         let mut params = Vec::new();
         if !matches!(self.peek_kind(), TokenKind::RParen) {
@@ -336,8 +324,6 @@ impl Parser {
         let end = semi.span;
         let decl = Item::Extern(ExternDecl { abi, ret_type: ret, name, params, is_variadic, span: start.merge(end) });
         self.expect(&TokenKind::RBrace)?;
-        let _ = nspan;
-        let _ = first;
         Ok(decl)
     }
 
