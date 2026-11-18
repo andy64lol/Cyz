@@ -16,13 +16,13 @@ pub fn generate(
     filename: &str,
     source: &str,
     options: &Options,
-) -> Result<String, String> {
+) -> Result<(String, Vec<PathBuf>), String> {
     let mut cg = Codegen::new(base_dir.to_path_buf(), filename.to_string(), source.to_string(), options);
     let main_canon = fs::canonicalize(filename).unwrap_or_else(|_| PathBuf::from(filename));
     cg.include_stack.push(main_canon);
     cg.collect_program(program, base_dir)?;
     cg.prepare_instances();
-    cg.emit()
+    Ok((cg.emit()?, cg.link_inputs.clone()))
 }
 
 #[derive(Clone)]
@@ -65,6 +65,7 @@ struct Codegen {
     included: HashSet<PathBuf>,
     include_stack: Vec<PathBuf>,
     module_paths: HashMap<String, PathBuf>,
+    link_inputs: Vec<PathBuf>,
     functions: Vec<Function>,
     externs: Vec<ExternDecl>,
     inst_funcs: Vec<InstFunc>,
@@ -106,6 +107,7 @@ impl Codegen {
             included: HashSet::new(),
             include_stack: Vec::new(),
             module_paths: HashMap::new(),
+            link_inputs: Vec::new(),
             functions: Vec::new(),
             externs: Vec::new(),
             inst_funcs: Vec::new(),
@@ -542,6 +544,11 @@ impl Codegen {
         let Some(path) = self.resolve_include_path(name, dir) else {
             return Err(messages::codegen_could_not_find_include(name));
         };
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        if matches!(ext, "so" | "a" | "o" | "dylib" | "dll") {
+            self.link_inputs.push(path);
+            return Ok(());
+        }
         let canon = fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
         if let Some(pos) = self.include_stack.iter().position(|p| p == &canon) {
             let mut chain: Vec<String> = self.include_stack[pos..].iter().map(|p| p.display().to_string()).collect();

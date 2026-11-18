@@ -274,8 +274,8 @@ fn compile(a: CompileArgs) {
 
     let base_dir = Path::new(input_path).parent().unwrap_or(Path::new("."));
     let options = codegen::Options { include_dirs: a.include_dirs.clone(), debug: a.debug };
-    let c_code = match codegen::generate(&program, base_dir, input_path, &source, &options) {
-        Ok(c) => c,
+    let (c_code, link_inputs) = match codegen::generate(&program, base_dir, input_path, &source, &options) {
+        Ok(x) => x,
         Err(e) => {
             eprintln!("{}", e);
             std::process::exit(1);
@@ -330,12 +330,24 @@ fn compile(a: CompileArgs) {
         cmd.args(["-c", &c_path, "-o", &output]);
     } else if a.shared {
         let mut args = vec!["-shared".to_string(), "-fPIC".to_string(), c_path.clone()];
+        for li in &link_inputs {
+            args.push(li.to_string_lossy().to_string());
+            if let Some(parent) = li.parent() {
+                args.push(format!("-Wl,-rpath,{}", parent.display()));
+            }
+        }
         if let Some(obj) = &io_obj { args.push(obj.to_string_lossy().to_string()); }
         args.push("-o".to_string());
         args.push(output.clone());
         cmd.args(args);
     } else {
         let mut args = vec![c_path.clone()];
+        for li in &link_inputs {
+            args.push(li.to_string_lossy().to_string());
+            if let Some(parent) = li.parent() {
+                args.push(format!("-Wl,-rpath,{}", parent.display()));
+            }
+        }
         if let Some(obj) = &io_obj { args.push(obj.to_string_lossy().to_string()); }
         args.push("-o".to_string());
         args.push(output.clone());
