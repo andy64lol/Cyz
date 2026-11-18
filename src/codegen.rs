@@ -439,7 +439,10 @@ impl Codegen {
     fn collect_program(&mut self, program: &Program, dir: &Path) -> Result<(), String> {
         for item in &program.items {
             if let Item::Include(name, span) = item {
-                self.handle_include(name, dir, *span)?;
+                self.handle_include(name, dir, *span, None)?;
+            }
+            if let Item::ImportAs(module, alias, span) = item {
+                self.handle_include(module, dir, *span, Some(alias))?;
             }
         }
         for item in &program.items {
@@ -540,7 +543,7 @@ impl Codegen {
         candidates.into_iter().find(|p| p.exists())
     }
 
-    fn handle_include(&mut self, name: &str, dir: &Path, _span: diagnostics::Span) -> Result<(), String> {
+    fn handle_include(&mut self, name: &str, dir: &Path, _span: diagnostics::Span, alias: Option<&str>) -> Result<(), String> {
         // Resolve the native library path, building from a sibling .cpp if needed.
         let path = self.resolve_include_path(name, dir);
         let p = PathBuf::from(name);
@@ -615,7 +618,7 @@ impl Codegen {
             diagnostics::render_error(&filename_str, &src, span, &e, None)
         })?;
 
-        let stem = Path::new(name).file_stem().and_then(|s| s.to_str()).unwrap_or(name).to_string();
+        let stem = alias.map(|a| a.to_string()).unwrap_or_else(|| Path::new(name).file_stem().and_then(|s| s.to_str()).unwrap_or(name).to_string());
         if let Some(prev) = self.module_paths.get(&stem) {
             if prev != &canon {
                 return Err(messages::codegen_module_name_collision(&stem, &canon.display().to_string()));
@@ -1011,9 +1014,6 @@ impl Codegen {
             if self.debug {
                 out.push_str(&format!("#line 1 \"{}\"\n", escape_c(&self.filename)));
             }
-            if self.functions.iter().any(|f| f.name == "setup") {
-                out.push_str("  setup();\n");
-            }
             for s in &self.global_inits.clone() {
                 out.push_str(&self.emit_stmt(s, 1)?);
             }
@@ -1155,9 +1155,6 @@ impl Codegen {
             }
         }
         if c_name == "main" {
-            if self.functions.iter().any(|f| f.name == "setup") {
-                s.push_str("  setup();\n");
-            }
             for init in &self.global_inits.clone() {
                 s.push_str(&self.emit_stmt(init, 1)?);
             }

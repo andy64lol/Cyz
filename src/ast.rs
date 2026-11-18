@@ -8,6 +8,7 @@ pub struct Program {
 #[derive(Debug, Clone)]
 pub enum Item {
     Include(String, Span),
+    ImportAs(String, String, Span),
     Function(Function),
     Extern(ExternDecl),
     GlobalVar(VarDecl),

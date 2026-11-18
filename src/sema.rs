@@ -807,8 +807,10 @@ impl<'a> Analyzer<'a> {
 
     fn load_includes(&mut self, program: &Program, dir: &Path) {
         for item in &program.items {
-            if let Item::Include(name, span) = item {
-                self.load_include(name, dir, *span);
+            match item {
+                Item::Include(name, span) => self.load_include(name, dir, *span, None),
+                Item::ImportAs(module, alias, span) => self.load_include(module, dir, *span, Some(alias)),
+                _ => {}
             }
         }
     }
@@ -864,7 +866,7 @@ impl<'a> Analyzer<'a> {
         candidates.into_iter().find(|p| p.exists())
     }
 
-    fn load_include(&mut self, name: &str, dir: &Path, span: Span) {
+    fn load_include(&mut self, name: &str, dir: &Path, span: Span, alias: Option<&str>) {
         let ext = Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or("");
         if matches!(ext, "so" | "a" | "o" | "dylib" | "dll") {
             return;
@@ -892,7 +894,7 @@ impl<'a> Analyzer<'a> {
             Err(_) => return,
         };
         let subdir = path.parent().unwrap_or(dir).to_path_buf();
-        let stem = Path::new(name).file_stem().and_then(|s| s.to_str()).unwrap_or(name).to_string();
+        let stem = alias.map(|a| a.to_string()).unwrap_or_else(|| Path::new(name).file_stem().and_then(|s| s.to_str()).unwrap_or(name).to_string());
 
         if let Some(prev) = self.module_paths.get(&stem) {
             if prev != &canon {
@@ -2803,7 +2805,7 @@ pub fn analyze(program: &Program, filename: &str, source: &str, include_dirs: &[
                     a.analyze_function(m, Some(owner.clone()), &[im.generics.clone(), m.generics.clone()].concat());
                 }
             }
-            Item::Include(_, _) | Item::Export(_, _) | Item::Extern(_) | Item::Struct(_) | Item::Union(_)
+            Item::Include(_, _) | Item::ImportAs(_, _, _) | Item::Export(_, _) | Item::Extern(_) | Item::Struct(_) | Item::Union(_)
             | Item::Enum(_) | Item::TypeAlias(_) | Item::Trait(_) | Item::Literal(_) => {}
         }
     }
@@ -2815,7 +2817,7 @@ pub fn analyze(program: &Program, filename: &str, source: &str, include_dirs: &[
             Item::Function(f) => f.span,
             Item::GlobalVar(v) => v.span,
             Item::VarDecl(v) => v.span,
-            Item::Include(_, s) | Item::Export(_, s) => *s,
+            Item::Include(_, s) | Item::ImportAs(_, _, s) | Item::Export(_, s) => *s,
             Item::Extern(e) => e.span,
             Item::Struct(s) | Item::Union(s) => s.span,
             Item::Enum(e) => e.span,

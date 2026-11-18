@@ -39,6 +39,7 @@ impl Parser {
         match self.peek_kind() {
             TokenKind::Include => self.parse_include(),
             TokenKind::Export => self.parse_export(),
+            TokenKind::ImportAs => self.parse_import_as(),
             TokenKind::Extern => self.parse_extern(),
             TokenKind::Struct => self.parse_struct(false),
             TokenKind::Union => self.parse_struct(true),
@@ -270,6 +271,25 @@ impl Parser {
             }
         }
         Ok(Item::Include(name, start.merge(end)))
+    }
+
+    fn parse_import_as(&mut self) -> Result<Item, String> {
+        let start = self.expect(&TokenKind::ImportAs)?.span;
+        self.expect(&TokenKind::LParen)?;
+        let module = match self.peek_kind().clone() {
+            TokenKind::Str(s) => { self.bump(); s }
+            TokenKind::Ident(s) => { self.bump(); s }
+            _ => return Err(crate::messages::parse_expected("module name", &format!("{:?}", self.peek_kind()))),
+        };
+        self.expect(&TokenKind::Comma)?;
+        let alias = match self.peek_kind().clone() {
+            TokenKind::Str(s) => { self.bump(); s }
+            TokenKind::Ident(s) => { self.bump(); s }
+            _ => return Err(crate::messages::parse_expected("alias", &format!("{:?}", self.peek_kind()))),
+        };
+        let end = self.expect(&TokenKind::RParen)?.span;
+        self.expect(&TokenKind::Semi)?;
+        Ok(Item::ImportAs(module, alias, start.merge(end)))
     }
 
     fn parse_export(&mut self) -> Result<Item, String> {
