@@ -1248,7 +1248,7 @@ impl<'a> Analyzer<'a> {
         match s {
             Stmt::Break(_) => true,
             Stmt::If { then_body, else_body, .. } => Self::has_break(then_body) || else_body.as_ref().map(|b| Self::has_break(b)).unwrap_or(false),
-            Stmt::For { body, .. } | Stmt::While { body, .. } | Stmt::DoWhile { body, .. } => Self::has_break(body),
+            Stmt::For { body, .. } | Stmt::While { body, .. } | Stmt::DoWhile { body, .. } | Stmt::Forever { body, .. } => Self::has_break(body),
             Stmt::Block(b, _) => Self::has_break(b),
             Stmt::Switch { cases, .. } => cases.iter().any(|c| Self::has_break(&c.body)),
             Stmt::Match { arms, .. } => arms.iter().any(|a| Self::has_break(&a.body)),
@@ -1489,6 +1489,20 @@ impl<'a> Analyzer<'a> {
                 self.analyze_block_stmts(body);
                 let after_iteration = self.flow.clone();
                 let infinite = matches!(cond.kind, ExprKind::Bool(true)) && !Self::has_break(body);
+                self.flow = Flow::merge_loop(&entry, &after_iteration);
+                if infinite {
+                    self.flow.reachable = false;
+                }
+                self.loop_depth -= 1;
+                self.pop_scope(*span);
+            }
+            Stmt::Forever { body, span } => {
+                self.push_scope();
+                self.loop_depth += 1;
+                let entry = self.flow.clone();
+                self.analyze_block_stmts(body);
+                let after_iteration = self.flow.clone();
+                let infinite = !Self::has_break(body);
                 self.flow = Flow::merge_loop(&entry, &after_iteration);
                 if infinite {
                     self.flow.reachable = false;

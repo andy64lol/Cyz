@@ -89,6 +89,9 @@ fn optimize_stmt(s: &mut Stmt) {
             }
             optimize_stmts(body);
         }
+        Stmt::Forever { body, .. } => {
+            optimize_stmts(body);
+        }
         Stmt::While { cond, body, .. } => {
             optimize_expr(cond);
             optimize_stmts(body);

@@ -519,7 +519,19 @@ impl Parser {
                 let end = catch_body.last().map(|s| s.span()).unwrap_or(start);
                 Ok(Stmt::Try { body, catch_name, catch_body, span: start.merge(end) })
             }
+            TokenKind::Forever => {
+                let start = self.bump().span;
+                let body = self.parse_block()?;
+                let end = body.last().map(|s| s.span()).unwrap_or(start);
+                Ok(Stmt::Forever { body, span: start.merge(end) })
+            }
             TokenKind::Throw => {
+                let start = self.bump().span;
+                let e = self.parse_expr()?;
+                let end = self.expect(&TokenKind::Semi)?.span;
+                Ok(Stmt::Throw(e, start.merge(end)))
+            }
+            TokenKind::Raise => {
                 let start = self.bump().span;
                 let e = self.parse_expr()?;
                 let end = self.expect(&TokenKind::Semi)?.span;

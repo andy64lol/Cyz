@@ -415,7 +415,7 @@ impl Codegen {
                     }
                     self.collect_stmt_globals(body);
                 }
-                Stmt::While { body, .. } | Stmt::DoWhile { body, .. } => self.collect_stmt_globals(body),
+                Stmt::While { body, .. } | Stmt::DoWhile { body, .. } | Stmt::Forever { body, .. } => self.collect_stmt_globals(body),
                 Stmt::Switch { cases, .. } => {
                     for c in cases {
                         self.collect_stmt_globals(&c.body);
@@ -1011,6 +1011,9 @@ impl Codegen {
             if self.debug {
                 out.push_str(&format!("#line 1 \"{}\"\n", escape_c(&self.filename)));
             }
+            if self.functions.iter().any(|f| f.name == "setup") {
+                out.push_str("  setup();\n");
+            }
             for s in &self.global_inits.clone() {
                 out.push_str(&self.emit_stmt(s, 1)?);
             }
@@ -1152,6 +1155,9 @@ impl Codegen {
             }
         }
         if c_name == "main" {
+            if self.functions.iter().any(|f| f.name == "setup") {
+                s.push_str("  setup();\n");
+            }
             for init in &self.global_inits.clone() {
                 s.push_str(&self.emit_stmt(init, 1)?);
             }
@@ -1273,6 +1279,16 @@ impl Codegen {
             }
             Stmt::While { cond, body, .. } => {
                 let mut s = format!("{}while ({}) {{\n", pad, self.emit_expr(cond)?);
+                self.scopes.push(HashMap::new());
+                for st in body {
+                    s.push_str(&self.emit_stmt(st, indent + 1)?);
+                }
+                self.scopes.pop();
+                s.push_str(&format!("{}}}\n", pad));
+                s
+            }
+            Stmt::Forever { body, .. } => {
+                let mut s = format!("{}while (1) {{\n", pad);
                 self.scopes.push(HashMap::new());
                 for st in body {
                     s.push_str(&self.emit_stmt(st, indent + 1)?);
@@ -2451,6 +2467,9 @@ fn rewrite_stmt(st: &mut Stmt, map: &HashMap<String, String>) {
         }
         Stmt::While { cond, body, .. } => {
             rewrite_expr(cond, map);
+            rewrite_stmts(body, map);
+        }
+        Stmt::Forever { body, .. } => {
             rewrite_stmts(body, map);
         }
         Stmt::DoWhile { body, cond, .. } => {
