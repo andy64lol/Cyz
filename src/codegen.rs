@@ -930,6 +930,8 @@ impl Codegen {
                 out.push_str(&format!("{} {};\n", cty, g.name));
             }
         }
+        out.push_str("extern void cyz_io_printf(const char*, ...);\n");
+        out.push_str("extern char* cyz_io_input(void);\n\n");
         if !self.globals.is_empty() {
             out.push('\n');
         }
@@ -1715,10 +1717,12 @@ impl Codegen {
             if let ExprKind::Ident(m) = &obj.kind {
                 if self.lookup(m).is_none() {
                     if m == "io" && method == "printf" {
-                        return self.emit_printf(args);
+                        let mut s = self.emit_printf(args)?;
+                        s = s.replace("printf(", "cyz_io_printf(");
+                        return Ok(s);
                     }
                     if m == "io" && method == "input" {
-                        return Ok("cyz_input()".into());
+                        return Ok("cyz_io_input()".into());
                     }
                     if let Some(c) = self.module_funcs.get(&format!("{}.{}", m, method)) {
                         let c = c.clone();

@@ -192,6 +192,31 @@ fn print_help() {
     println!("{}", messages::cli_new_usage());
 }
 
+
+fn find_io_cpp() -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    let mut push = |p: PathBuf| {
+        if !candidates.iter().any(|x| x == &p) { candidates.push(p); }
+    };
+    if let Ok(cwd) = env::current_dir() {
+        push(cwd.join("stdlib").join("io.cpp"));
+        push(cwd.join("io.cpp"));
+    }
+    // exe-relative
+    if let Ok(exe) = env::current_exe() {
+        let mut cur = exe.parent().map(|p| p.to_path_buf());
+        for _ in 0..4 {
+            let Some(d) = cur else { break; };
+            push(d.join("stdlib").join("io.cpp"));
+            push(d.join("io.cpp"));
+            cur = d.parent().map(|p| p.to_path_buf());
+        }
+    }
+    // source tree relative
+    push(PathBuf::from("stdlib").join("io.cpp"));
+    candidates.into_iter().find(|p| p.exists())
+}
+
 fn compile(a: CompileArgs) {
     let input_path = a.input.as_deref().unwrap_or("");
     let input_stem = Path::new(input_path)
@@ -282,6 +307,19 @@ fn compile(a: CompileArgs) {
         .clone()
         .or_else(|| env::var("CYZ_CC").ok().filter(|s| !s.is_empty()))
         .unwrap_or_else(|| "cc".to_string());
+    // Compile the C++ I/O backend (if available) and link it.
+    let io_obj: Option<PathBuf> = find_io_cpp().and_then(|cpp| {
+        let obj = std::env::temp_dir().join("cyz_io.o");
+        let status = Command::new("c++")
+            .args(["-c", "-O2", "-fPIC", "-std=c++17"])
+            .arg(&cpp)
+            .arg("-o")
+            .arg(&obj)
+            .status()
+            .ok()?;
+        if status.success() { Some(obj) } else { None }
+    });
+
     let mut cmd = Command::new(&cc);
     if a.debug {
         cmd.args(["-g", "-O0"]);
@@ -291,9 +329,17 @@ fn compile(a: CompileArgs) {
     if a.compile_only {
         cmd.args(["-c", &c_path, "-o", &output]);
     } else if a.shared {
-        cmd.args(["-shared", "-fPIC", &c_path, "-o", &output]);
+        let mut args = vec!["-shared".to_string(), "-fPIC".to_string(), c_path.clone()];
+        if let Some(obj) = &io_obj { args.push(obj.to_string_lossy().to_string()); }
+        args.push("-o".to_string());
+        args.push(output.clone());
+        cmd.args(args);
     } else {
-        cmd.args([&c_path, "-o", &output]);
+        let mut args = vec![c_path.clone()];
+        if let Some(obj) = &io_obj { args.push(obj.to_string_lossy().to_string()); }
+        args.push("-o".to_string());
+        args.push(output.clone());
+        cmd.args(args);
     }
 
     let status = match cmd.status() {
