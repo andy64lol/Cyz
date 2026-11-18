@@ -42,6 +42,8 @@ struct FuncSig {
     span: Span,
     #[allow(dead_code)]
     generics: Vec<String>,
+    #[allow(dead_code)]
+    is_variadic: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -591,6 +593,7 @@ impl<'a> Analyzer<'a> {
                         params: def.sig.params.iter().map(|p| self.resolve_type(&substitute_type(p, &map))).collect(),
                         span: def.sig.span,
                         generics: Vec::new(),
+                    is_variadic: false,
                     });
                 }
             }
@@ -914,6 +917,7 @@ impl<'a> Analyzer<'a> {
                             params: f.params.iter().map(|p| self.resolve_type(&p.0)).collect(),
                             span: f.span,
                             generics: Vec::new(),
+                            is_variadic: false,
                         };
                         self.module_funcs.insert(format!("{}.{}", stem, f.name), sig);
                     }
@@ -1071,7 +1075,9 @@ impl<'a> Analyzer<'a> {
     fn register_externs(&mut self, program: &Program) {
         for item in &program.items {
             if let Item::Extern(e) = item {
-                self.check_type_known(&e.ret_type, e.span);
+                if !matches!(e.ret_type, Type::Void) {
+                    self.check_type_known(&e.ret_type, e.span);
+                }
                 for (ty, _, sp) in &e.params {
                     self.check_type_known(ty, *sp);
                 }
@@ -1080,6 +1086,7 @@ impl<'a> Analyzer<'a> {
                     params: e.params.iter().map(|p| self.resolve_type(&p.0)).collect(),
                     span: e.span,
                     generics: Vec::new(),
+                    is_variadic: e.is_variadic,
                 };
                 if self.funcs.contains_key(&e.name) || self.generic_funcs.contains_key(&e.name) {
                     self.err(e.span, crate::messages::sema_duplicate_decl(&e.name));
@@ -1108,6 +1115,7 @@ impl<'a> Analyzer<'a> {
                         params: m.params.iter().map(|p| self.resolve_type(p)).collect(),
                         span: m.span,
                         generics: Vec::new(),
+                    is_variadic: false,
                     });
                 }
                 self.traits.insert(t.name.clone(), TraitDef { methods });
@@ -1131,6 +1139,7 @@ impl<'a> Analyzer<'a> {
                         params: m.params.iter().map(|p| self.resolve_type(&p.0)).collect(),
                         span: m.span,
                         generics: m.generics.clone(),
+                        is_variadic: false,
                     };
                     self.methods.push(MethodDef {
                         owner: owner.clone(),
@@ -1189,6 +1198,7 @@ impl<'a> Analyzer<'a> {
                         params: f.params.iter().map(|p| self.resolve_type(&p.0)).collect(),
                         span: f.span,
                         generics: f.generics.clone(),
+                        is_variadic: false,
                     };
                     self.current_generics = saved;
                     if f.generics.is_empty() {
@@ -2406,11 +2416,19 @@ impl<'a> Analyzer<'a> {
     }
 
     fn check_sig_args(&mut self, name: &str, sig: &FuncSig, args: &[Expr], span: Span) {
-        if sig.params.len() != args.len() {
+        if !sig.is_variadic && sig.params.len() != args.len() {
+            self.err(span, crate::messages::sema_func_arity(name, sig.params.len(), args.len()));
+        } else if sig.is_variadic && args.len() < sig.params.len() {
             self.err(span, crate::messages::sema_func_arity(name, sig.params.len(), args.len()));
         } else {
             for (p, a) in sig.params.iter().zip(args.iter()) {
                 self.check_argument(p, a);
+            }
+            // Extra variadic arguments are checked as expressions.
+            if sig.is_variadic {
+                for a in args.iter().skip(sig.params.len()) {
+                    self.check_expr(a);
+                }
             }
         }
     }

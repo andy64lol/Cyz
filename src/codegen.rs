@@ -908,7 +908,12 @@ impl Codegen {
                 if i > 0 { out.push_str(", "); }
                 out.push_str(&format!("{} {}", self.cty(&self.resolve_type(ty)), nm));
             }
-            if e.params.is_empty() {
+            if e.is_variadic {
+                if !e.params.is_empty() {
+                    out.push_str(", ");
+                }
+                out.push_str("...");
+            } else if e.params.is_empty() {
                 out.push_str("void");
             }
             out.push_str(");\n");
@@ -931,7 +936,7 @@ impl Codegen {
             }
         }
         out.push_str("extern void cyz_io_printf(const char*, ...);\n");
-        out.push_str("extern char* cyz_io_input(void);\n\n");
+        out.push_str("extern cyz_string cyz_io_input(void);\n\n");
         if !self.globals.is_empty() {
             out.push('\n');
         }

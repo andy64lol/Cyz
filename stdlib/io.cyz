@@ -1,10 +1,11 @@
 // Cyz standard library: io
-// Console I/O module. Implementations live in the C++ backend
-// (stdlib/io.cpp) and are exposed through the C ABI.
-//
-// Usage:
-//   include io;
-//   io.printf("Hello {name}!\n");
-//   string line = io.input();
+// Console I/O module implemented in C++ (stdlib/io.cpp) and exposed
+// through the C ABI.
+extern "C" {
+    void cyz_io_printf(string fmt, ...);
+}
+extern "C" {
+    string cyz_io_input();
+}
 export printf;
 export input;

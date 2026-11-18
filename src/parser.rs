@@ -296,16 +296,25 @@ impl Parser {
         let mut params = Vec::new();
         if !matches!(self.peek_kind(), TokenKind::RParen) {
             loop {
+                if matches!(self.peek_kind(), TokenKind::Ellipsis) {
+                    break;
+                }
                 let pty = self.parse_type()?;
                 let (pname, pspan) = self.eat_ident()?;
                 params.push((pty, pname, pspan));
                 if matches!(self.peek_kind(), TokenKind::Comma) { self.bump(); } else { break; }
             }
         }
+        let is_variadic = if matches!(self.peek_kind(), TokenKind::Ellipsis) {
+            self.bump();
+            true
+        } else {
+            false
+        };
         self.expect(&TokenKind::RParen)?;
         let semi = self.expect(&TokenKind::Semi)?;
         let end = semi.span;
-        let decl = Item::Extern(ExternDecl { abi, ret_type: ret, name, params, span: start.merge(end) });
+        let decl = Item::Extern(ExternDecl { abi, ret_type: ret, name, params, is_variadic, span: start.merge(end) });
         self.expect(&TokenKind::RBrace)?;
         let _ = nspan;
         let _ = first;

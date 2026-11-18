@@ -41,6 +41,8 @@ pub struct ExternDecl {
     pub ret_type: Type,
     pub name: String,
     pub params: Vec<(Type, String, Span)>,
+    #[allow(dead_code)]
+    pub is_variadic: bool,
     pub span: Span,
 }
 

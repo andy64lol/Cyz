@@ -12,7 +12,7 @@ pub enum TokenKind {
     Uint8, Uint16, Uint32, Uint64, Uint128,
     Float32, Float64, Bool, StringKw, CharKw, Void,
     Arr, Const, Global, Return, If, Else, For,
-    Export, Extern, True, False, Ptr, Unptr, Ref, Unref, As,
+    Export, Extern, Ellipsis, True, False, Ptr, Unptr, Ref, Unref, As,
     Struct, Union, Enum, TypeKw, Trait, Impl, LiteralKw,
     Match, Default, While, Do, Switch, Case, Break, Continue,
     Try, Catch, Throw,
@@ -156,6 +156,12 @@ pub fn lex(input: &str) -> Result<Vec<SpannedToken>, (String, Option<Span>)> {
             continue;
         }
         // symbols
+        // ellipsis
+        if c == '.' && i + 2 < chars.len() && chars[i+1].1 == '.' && chars[i+2].1 == '.' {
+            i += 3;
+            toks.push(SpannedToken { kind: TokenKind::Ellipsis, span: Span::new(start_b, byte_at(i)) });
+            continue;
+        }
         let two = if i + 1 < chars.len() { Some((c, chars[i+1].1)) } else { None };
         let (kind, consumed) = match two {
             Some(('=','=')) => (TokenKind::EqEq, 2),
