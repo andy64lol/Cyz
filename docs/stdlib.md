@@ -251,3 +251,9 @@ Backed by the C++ standard library (`stdlib/math.cpp`).
 `include regex;`
 
 - `regex.is_match(pattern, text)` — full-match test.
+
+## encoding
+
+`include encoding;`
+
+- `encoding.base64(s)` — Base64-encode a string.

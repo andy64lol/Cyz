@@ -1,0 +1,10 @@
+// Cyz standard library: encoding
+extern "C" {
+    string cyz_b64_encode(string s);
+}
+
+include encoding.so;
+
+string base64(string s) { return cyz_b64_encode(s); }
+
+export base64;

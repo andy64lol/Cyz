@@ -21,7 +21,7 @@
 - [x] **importAs** — import a module under a custom alias (via `include X as alias`).
 - [ ] **Async I/O** and networking stdlib (TCP, HTTP, sockets).
 - [ ] **File system, process, and OS stdlib** modules (fileio, process, time done).
-- [ ] **JSON, CSV, regex, encoding, compress, crypto** stdlib modules (json, csv, regex done).
+- [ ] **JSON, CSV, regex, encoding, compress, crypto** stdlib modules (json, csv, regex, encoding done).
 - [ ] **SQLite and database** stdlib module.
 - [ ] **Graphics/game** stdlib (raylib-style) with handles.
 - [ ] **TUI** stdlib module.
