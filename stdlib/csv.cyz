@@ -1,0 +1,10 @@
+// Cyz standard library: csv
+extern "C" {
+    string cyz_csv_escape(string s);
+}
+
+include csv.so;
+
+string escape(string s) { return cyz_csv_escape(s); }
+
+export escape;

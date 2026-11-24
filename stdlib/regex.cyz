@@ -1,0 +1,10 @@
+// Cyz standard library: regex
+extern "C" {
+    int32 cyz_regex_match(string pattern, string text);
+}
+
+include regex.so;
+
+int32 is_match(string pattern, string text) { return cyz_regex_match(pattern, text); }
+
+export is_match;

@@ -239,3 +239,15 @@ Backed by the C++ standard library (`stdlib/math.cpp`).
 `include json;`
 
 - `json.quote(s)` — quote and escape a string as a JSON string.
+
+## csv
+
+`include csv;`
+
+- `csv.escape(s)` — quote a field for CSV.
+
+## regex
+
+`include regex;`
+
+- `regex.is_match(pattern, text)` — full-match test.
