@@ -21,6 +21,21 @@ pub enum Item {
     Trait(TraitDecl),
     Impl(ImplDecl),
     Literal(LiteralDecl),
+    Macro(MacroDecl),
+}
+
+#[derive(Debug, Clone)]
+pub struct MacroDecl {
+    pub name: String,
+    pub params: Vec<String>,
+    pub body: MacroBody,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub enum MacroBody {
+    Expr(Expr),
+    Stmts(Vec<Stmt>),
 }
 
 #[derive(Debug, Clone)]
@@ -33,6 +48,8 @@ pub struct Function {
     pub span: Span,
     /// Source file/source text for functions loaded from included modules.
     pub origin: Option<(String, String)>,
+    /// `async` functions run on a worker thread and return a task handle.
+    pub is_async: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -136,6 +153,12 @@ pub enum Type {
     Ref(Box<Type>),
     Named(String),
     Generic(String, Vec<Type>),
+    /// First-class function value: `fn(A, B) -> R`.
+    Function(Vec<Type>, Box<Type>),
+    /// Handle to an `async` function's eventual result.
+    Task(Box<Type>),
+    /// Trait object: `dyn Trait`.
+    Dyn(String),
 }
 
 #[derive(Debug, Clone)]
@@ -159,6 +182,8 @@ pub enum Stmt {
     Match { scrutinee: Expr, arms: Vec<MatchArm>, span: Span },
     Try { body: Vec<Stmt>, catch_name: String, catch_body: Vec<Stmt>, span: Span },
     Throw(Expr, Span),
+    /// Statements spliced in place by a macro expansion; shares the enclosing scope.
+    Splice(Vec<Stmt>, Span),
 }
 
 #[derive(Debug, Clone)]
@@ -208,6 +233,7 @@ impl Stmt {
             Stmt::Match { span, .. } => *span,
             Stmt::Try { span, .. } => *span,
             Stmt::Throw(_, s) => *s,
+            Stmt::Splice(_, s) => *s,
         }
     }
 }
@@ -244,13 +270,38 @@ pub enum ExprKind {
     Ternary(Box<Expr>, Box<Expr>, Box<Expr>),
     StructLiteral(Type, Vec<(String, Expr, Span)>),
     UserLiteral(Box<Expr>, String),
+    /// Anonymous function `fn(T name, ...) -> R { ... }`.
+    Lambda(Box<LambdaExpr>),
+    /// `await task` yields the task's result.
+    Await(Box<Expr>),
+}
+
+#[derive(Debug, Clone)]
+pub struct LambdaExpr {
+    pub params: Vec<(Type, String, Span)>,
+    pub ret: Type,
+    pub body: Vec<Stmt>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FormatSpec {
+    pub fill: Option<char>,
+    pub align: Option<char>,
+    pub sign: Option<char>,
+    pub alternate: bool,
+    pub zero: bool,
+    pub width: Option<usize>,
+    pub precision: Option<usize>,
+    /// One of `d x X o b f e s` (Rust-style type specifiers).
+    pub ty: Option<char>,
 }
 
 #[derive(Debug, Clone)]
 pub enum InterpPart {
     Lit(String),
-    Expr(Expr),
-    Positional,
+    Expr(Expr, Option<FormatSpec>),
+    Positional(Option<FormatSpec>),
 }
 
 #[derive(Debug, Clone)]

@@ -455,6 +455,46 @@ pub fn parse_bad_float(s: &str) -> String {
     }
 }
 
+pub fn codegen_unknown_dyn_method(name: &str) -> String {
+    if es() {
+        format!("Método dinámico desconocido '{}'", name)
+    } else {
+        format!("Unknown dynamic method '{}'", name)
+    }
+}
+
+pub fn sema_await_task(got: &str) -> String {
+    if es() {
+        format!("'await' requiere una tarea, se obtuvo {}", got)
+    } else {
+        format!("'await' requires a task, got {}", got)
+    }
+}
+
+pub fn parse_unknown_macro(name: &str) -> String {
+    if es() {
+        format!("Macro desconocida '{}'", name)
+    } else {
+        format!("Unknown macro '{}'", name)
+    }
+}
+
+pub fn parse_macro_arity(name: &str, expected: usize, got: usize) -> String {
+    if es() {
+        format!("La macro '{}' esperaba {} argumento(s), se dieron {}", name, expected, got)
+    } else {
+        format!("Macro '{}' expects {} argument(s), got {}", name, expected, got)
+    }
+}
+
+pub fn parse_macro_not_expr(name: &str) -> String {
+    if es() {
+        format!("La macro '{}' no produce una expresión", name)
+    } else {
+        format!("Macro '{}' does not produce an expression", name)
+    }
+}
+
 // --- Codegen/includes ---
 
 pub fn codegen_could_not_find_include(name: &str) -> String {
@@ -1421,8 +1461,72 @@ pub fn cli_running(path: &str) -> String {
 
 pub fn cli_dependency_invalid(name: &str) -> String {
     if es() {
-        format!("La dependencia '{}' debe declarar una ruta local con {{ path = \"...\" }}", name)
+        format!("La dependencia '{}' debe declarar {{ path = \"...\" }}, {{ git = \"...\" }} o {{ cargo = \"...\" }}", name)
     } else {
-        format!("Dependency '{}' must declare a local path with {{ path = \"...\" }}", name)
+        format!("Dependency '{}' must declare {{ path = \"...\" }}, {{ git = \"...\" }} or {{ cargo = \"...\" }}", name)
+    }
+}
+
+pub fn cli_failed_run(program: &str, err: impl std::fmt::Display) -> String {
+    if es() {
+        format!("No se pudo ejecutar '{}': {}", program, err)
+    } else {
+        format!("Failed to run '{}': {}", program, err)
+    }
+}
+
+pub fn cli_dependency_fetch_failed(url: &str) -> String {
+    if es() {
+        format!("No se pudo obtener la dependencia {}", url)
+    } else {
+        format!("Failed to fetch dependency {}", url)
+    }
+}
+
+pub fn cli_dependency_build_failed(path: &str) -> String {
+    if es() {
+        format!("Cargo no pudo construir la dependencia {}", path)
+    } else {
+        format!("Cargo failed to build dependency {}", path)
+    }
+}
+
+pub fn cli_dependency_added(name: &str) -> String {
+    if es() {
+        format!("Dependencia '{}' añadida", name)
+    } else {
+        format!("Added dependency '{}'", name)
+    }
+}
+
+pub fn cli_build_up_to_date() -> &'static str {
+    if es() {
+        "El proyecto ya está actualizado."
+    } else {
+        "Project is up to date."
+    }
+}
+
+pub fn cli_lint_ok(path: &str) -> String {
+    if es() {
+        format!("Lint OK: {}", path)
+    } else {
+        format!("Lint OK: {}", path)
+    }
+}
+
+pub fn cli_dependency_removed(name: &str) -> String {
+    if es() {
+        format!("Dependencia '{}' eliminada", name)
+    } else {
+        format!("Removed dependency '{}'", name)
+    }
+}
+
+pub fn cli_add_usage() -> &'static str {
+    if es() {
+        "uso: cyz add <nombre> [--git <url> | --path <ruta> | --cargo <ruta>] [--branch <b>] [--tag <t>] [--rev <r>]"
+    } else {
+        "usage: cyz add <name> [--git <url> | --path <path> | --cargo <path>] [--branch <b>] [--tag <t>] [--rev <r>]"
     }
 }

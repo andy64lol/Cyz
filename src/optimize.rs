@@ -127,6 +127,7 @@ fn optimize_stmt(s: &mut Stmt) {
             optimize_stmts(catch_body);
         }
         Stmt::Throw(e, _) => optimize_expr(e),
+        Stmt::Splice(body, _) => optimize_stmts(body),
         _ => {}
     }
 }
@@ -179,7 +180,7 @@ fn optimize_expr(e: &mut Expr) {
         ExprKind::Cast(inner, _) => optimize_expr(inner),
         ExprKind::InterpolatedString(parts) => {
             for p in parts {
-                if let InterpPart::Expr(ex) = p {
+                if let InterpPart::Expr(ex, _) = p {
                     optimize_expr(ex);
                 }
             }
@@ -253,6 +254,7 @@ mod tests {
                 )],
                 span: Span::default(),
                 origin: None,
+                is_async: false,
             })],
         };
         optimize(&mut prog);
@@ -279,6 +281,7 @@ mod tests {
                 ],
                 span: Span::default(),
                 origin: None,
+                is_async: false,
             })],
         };
         optimize(&mut prog);

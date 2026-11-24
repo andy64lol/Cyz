@@ -22,6 +22,7 @@ pub fn generate(
     cg.include_stack.push(main_canon);
     cg.collect_program(program, base_dir)?;
     cg.prepare_instances();
+    cg.collect_lambdas_and_types();
     Ok((cg.emit()?, cg.link_inputs.clone()))
 }
 
@@ -54,6 +55,12 @@ struct GenericMethod {
     owner: Type,
     generics: Vec<String>,
     func: Function,
+}
+
+#[derive(Clone)]
+struct LambdaInfo {
+    name: String,
+    lambda: LambdaExpr,
 }
 
 struct Codegen {
@@ -94,6 +101,14 @@ struct Codegen {
     current_origin: Option<(String, String)>,
     current_env: HashMap<String, Type>,
     temp_counter: usize,
+    lambdas: Vec<LambdaInfo>,
+    lambda_names: HashMap<(usize, usize), String>,
+    fn_type_defs: Vec<(String, Vec<Type>, Type)>,
+    fn_type_names: HashMap<String, String>,
+    async_funcs: HashSet<String>,
+    task_rets: Vec<Type>,
+    traits: HashMap<String, TraitDecl>,
+    dyn_impls: Vec<(String, Type)>,
 }
 
 impl Codegen {
@@ -136,6 +151,14 @@ impl Codegen {
             current_origin: None,
             current_env: HashMap::new(),
             temp_counter: 0,
+            lambdas: Vec::new(),
+            lambda_names: HashMap::new(),
+            fn_type_defs: Vec::new(),
+            fn_type_names: HashMap::new(),
+            async_funcs: HashSet::new(),
+            task_rets: Vec::new(),
+            traits: HashMap::new(),
+            dyn_impls: Vec::new(),
         }
     }
 
@@ -227,6 +250,175 @@ impl Codegen {
             Type::Ref(inner) => format!("{}*", self.cty(inner)),
             Type::Named(n) => format!("cyz_{}", n),
             Type::Generic(n, args) => self.struct_instance_cname(n, args),
+            Type::Function(params, ret) => self.fn_type_name(params, ret),
+            Type::Task(inner) => format!("cyz_task_{}*", mangle_type(&self.resolve_type(inner))),
+            Type::Dyn(name) => format!("cyz_dyn_{}", name),
+        }
+    }
+
+    fn fn_type_name(&self, params: &[Type], ret: &Type) -> String {
+        let mut key = String::from("fn");
+        for p in params {
+            key.push('_');
+            key.push_str(&mangle_type(&self.resolve_type(p)));
+        }
+        key.push_str("__r_");
+        key.push_str(&mangle_type(&self.resolve_type(ret)));
+        format!("cyz_{}", key)
+    }
+
+    fn register_type(&mut self, t: &Type) {
+        match t {
+            Type::Function(params, ret) => {
+                for p in params {
+                    self.register_type(p);
+                }
+                self.register_type(ret);
+                let name = self.fn_type_name(params, ret);
+                if !self.fn_type_names.contains_key(&name) {
+                    self.fn_type_names.insert(name.clone(), name.clone());
+                    self.fn_type_defs.push((name, params.clone(), (**ret).clone()));
+                }
+            }
+            Type::Array(inner) | Type::Ptr(inner) | Type::Ref(inner) | Type::Task(inner) => self.register_type(inner),
+            Type::Dyn(_) => {}
+            Type::Generic(_, args) => {
+                for a in args {
+                    self.register_type(a);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn collect_types_in_stmts(&mut self, stmts: &[Stmt]) {
+        for st in stmts {
+            match st {
+                Stmt::VarDecl(v) => {
+                    self.register_type(&v.ty);
+                    if let Some(init) = &v.init { self.collect_types_in_expr(init); }
+                }
+                Stmt::Expr(e) | Stmt::Throw(e, _) => self.collect_types_in_expr(e),
+                Stmt::Return(e, _) => { if let Some(e) = e { self.collect_types_in_expr(e); } }
+                Stmt::If { cond, then_body, else_body, .. } => {
+                    self.collect_types_in_expr(cond);
+                    self.collect_types_in_stmts(then_body);
+                    if let Some(eb) = else_body { self.collect_types_in_stmts(eb); }
+                }
+                Stmt::For { init, cond, post, body, .. } => {
+                    if let Some(i) = init { self.collect_types_in_stmts(std::slice::from_ref(i)); }
+                    if let Some(c) = cond { self.collect_types_in_expr(c); }
+                    if let Some(p) = post { self.collect_types_in_expr(p); }
+                    self.collect_types_in_stmts(body);
+                }
+                Stmt::While { cond, body, .. } | Stmt::DoWhile { cond, body, .. } => {
+                    self.collect_types_in_expr(cond);
+                    self.collect_types_in_stmts(body);
+                }
+                Stmt::Forever { body, .. } | Stmt::Block(body, _) => self.collect_types_in_stmts(body),
+                Stmt::Switch { scrutinee, cases, .. } => {
+                    self.collect_types_in_expr(scrutinee);
+                    for c in cases {
+                        if let Some(l) = &c.label { self.collect_types_in_expr(l); }
+                        self.collect_types_in_stmts(&c.body);
+                    }
+                }
+                Stmt::PtrDecl { ty, target, .. } | Stmt::RefDecl { ty, target, .. } => {
+                    self.register_type(ty);
+                    self.collect_types_in_expr(target);
+                }
+                Stmt::Unptr { ty, target, .. } | Stmt::Unref { ty, target, .. } => {
+                    self.register_type(ty);
+                    self.collect_types_in_expr(target);
+                }
+                Stmt::Match { scrutinee, arms, .. } => {
+                    self.collect_types_in_expr(scrutinee);
+                    for a in arms {
+                        self.collect_types_in_stmts(&a.body);
+                        if let Some(g) = &a.guard { self.collect_types_in_expr(g); }
+                    }
+                }
+                Stmt::Try { body, catch_body, .. } => {
+                    self.collect_types_in_stmts(body);
+                    self.collect_types_in_stmts(catch_body);
+                }
+                Stmt::Break(_) | Stmt::Continue(_) => {}
+                Stmt::Splice(body, _) => self.collect_types_in_stmts(body),
+            }
+        }
+    }
+
+    fn collect_types_in_expr(&mut self, e: &Expr) {
+        match &e.kind {
+            ExprKind::Lambda(l) => {
+                for (ty, _, _) in &l.params { self.register_type(ty); }
+                self.register_type(&l.ret);
+                let key = (l.span.start, l.span.end);
+                if !self.lambda_names.contains_key(&key) {
+                    let name = format!("cyz_lambda_{}", self.lambdas.len());
+                    self.lambda_names.insert(key, name.clone());
+                    self.lambdas.push(LambdaInfo { name, lambda: (**l).clone() });
+                }
+                self.collect_types_in_stmts(&l.body);
+            }
+            ExprKind::Array(items) => for i in items { self.collect_types_in_expr(i); },
+            ExprKind::Index(a, b) | ExprKind::Assign(a, b) | ExprKind::Binary(a, _, b) => {
+                self.collect_types_in_expr(a);
+                self.collect_types_in_expr(b);
+            }
+            ExprKind::Call(c, args) => {
+                self.collect_types_in_expr(c);
+                for a in args { self.collect_types_in_expr(a); }
+            }
+            ExprKind::GenericCall(c, tys, args) => {
+                self.collect_types_in_expr(c);
+                for t in tys { self.register_type(t); }
+                for a in args { self.collect_types_in_expr(a); }
+            }
+            ExprKind::Member(o, _) | ExprKind::Unary(_, o) | ExprKind::Group(o) | ExprKind::UserLiteral(o, _) => self.collect_types_in_expr(o),
+            ExprKind::Cast(o, t) => { self.collect_types_in_expr(o); self.register_type(t); }
+            ExprKind::Await(inner) => self.collect_types_in_expr(inner),
+            ExprKind::Ternary(a, b, c) => { self.collect_types_in_expr(a); self.collect_types_in_expr(b); self.collect_types_in_expr(c); }
+            ExprKind::StructLiteral(t, fields) => {
+                self.register_type(t);
+                for (_, v, _) in fields { self.collect_types_in_expr(v); }
+            }
+            ExprKind::InterpolatedString(parts) => {
+                for p in parts {
+                    if let InterpPart::Expr(ex, _) = p { self.collect_types_in_expr(ex); }
+                }
+            }
+            ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Char(_) | ExprKind::Ident(_) => {}
+        }
+    }
+
+    fn collect_lambdas_and_types(&mut self) {
+        for f in &self.functions.clone() {
+            self.register_type(&f.ret_type);
+            for (ty, _, _) in &f.params { self.register_type(ty); }
+            self.collect_types_in_stmts(&f.body);
+            if f.is_async {
+                let ret = self.resolve_type(&f.ret_type);
+                let key = mangle_type(&ret);
+                if !self.task_rets.iter().any(|t| mangle_type(t) == key) {
+                    self.task_rets.push(ret);
+                }
+            }
+        }
+        for inst in &self.inst_funcs.clone() {
+            self.register_type(&inst.func.ret_type);
+            for (ty, _, _) in &inst.func.params { self.register_type(ty); }
+            self.collect_types_in_stmts(&inst.func.body);
+        }
+        for g in &self.globals.clone() {
+            self.register_type(&g.ty);
+            if let Some(init) = &g.init { self.collect_types_in_expr(init); }
+        }
+        for s in &self.global_inits.clone() { self.collect_types_in_stmts(std::slice::from_ref(s)); }
+        for s in &self.top_stmts_as_main.clone() { self.collect_types_in_stmts(std::slice::from_ref(s)); }
+        let inst_structs: Vec<InstStruct> = self.inst_structs.values().cloned().collect();
+        for def in &inst_structs {
+            for (_, ty) in &def.fields { self.register_type(ty); }
         }
     }
 
@@ -252,6 +444,7 @@ impl Codegen {
             Type::Ptr(_) | Type::Ref(_) | Type::Void => "CYZ_PTR",
             Type::Named(n) if self.enum_defs.contains_key(n) => "CYZ_ENUM",
             Type::Named(_) | Type::Generic(_, _) => "CYZ_CUSTOM",
+            Type::Function(_, _) | Type::Task(_) | Type::Dyn(_) => "CYZ_PTR",
         }
     }
 
@@ -285,6 +478,9 @@ impl Codegen {
     // ------------------------------------------------------------------
 
     fn register_function(&mut self, f: &Function) {
+        if f.is_async {
+            self.async_funcs.insert(f.name.clone());
+        }
         if !f.generics.is_empty() {
             self.generic_funcs.insert(f.name.clone(), f.clone());
             return;
@@ -451,6 +647,7 @@ impl Codegen {
                 Item::Union(s) => self.register_struct(s, true),
                 Item::Enum(e) => self.register_enum(e),
                 Item::TypeAlias(a) => self.register_alias(a),
+                Item::Trait(t) => { self.traits.insert(t.name.clone(), t.clone()); }
                 Item::Literal(l) => {
                     self.literal_funcs.insert(l.suffix.clone(), l.func.clone());
                 }
@@ -459,6 +656,9 @@ impl Codegen {
         }
         for item in &program.items {
             if let Item::Impl(im) = item {
+                if let Some(tr) = &im.trait_name {
+                    self.dyn_impls.push((tr.clone(), im.ty.clone()));
+                }
                 self.register_impl(im);
             }
         }
@@ -939,7 +1139,7 @@ impl Codegen {
 impl Codegen {
     fn emit(&mut self) -> Result<String, String> {
         let mut out = String::new();
-        out.push_str("#include <stdio.h>\n#include <stdlib.h>\n#include <stdint.h>\n#include <stdbool.h>\n#include <string.h>\n#include <stdarg.h>\n#include <setjmp.h>\n\n");
+        out.push_str("#include <stdio.h>\n#include <stdlib.h>\n#include <stdint.h>\n#include <stdbool.h>\n#include <string.h>\n#include <stdarg.h>\n#include <setjmp.h>\n#include <pthread.h>\n\n");
         out.push_str(RUNTIME_PRELUDE);
         let arrays = RUNTIME_ARRAYS
             .replace("__CYZ_BOUNDS__", &escape_c(messages::runtime_bounds_error()))
@@ -948,6 +1148,7 @@ impl Codegen {
         out.push('\n');
 
         out.push_str(&self.emit_type_defs());
+        out.push_str(&self.emit_dyn_defs());
         out.push_str(&self.emit_formatters()?);
 
         for f in &self.functions.clone() {
@@ -957,6 +1158,19 @@ impl Codegen {
         for inst in &self.inst_funcs.clone() {
             out.push_str(&self.fn_signature_env(&inst.func, &inst.c_name, &inst.env));
             out.push_str(";\n");
+        }
+        for f in &self.functions.clone() {
+            if !f.is_async {
+                continue;
+            }
+            let task = format!("cyz_task_{}", mangle_type(&self.resolve_type(&f.ret_type)));
+            let mut ps = String::new();
+            for (i, (ty, nm, _)) in f.params.iter().enumerate() {
+                if i > 0 { ps.push_str(", "); }
+                ps.push_str(&format!("{} {}", self.cty(ty), nm));
+            }
+            if f.params.is_empty() { ps.push_str("void"); }
+            out.push_str(&format!("static {}* {}__start({});\n", task, f.name, ps));
         }
         out.push('\n');
 
@@ -999,9 +1213,79 @@ impl Codegen {
             out.push('\n');
         }
 
+        for lam in &self.lambdas.clone() {
+            let mut f = Function {
+                generics: Vec::new(),
+                ret_type: lam.lambda.ret.clone(),
+                name: lam.name.clone(),
+                params: lam.lambda.params.clone(),
+                body: lam.lambda.body.clone(),
+                span: lam.lambda.span,
+                origin: None,
+                is_async: false,
+            };
+            f.params = lam.lambda.params.clone();
+            out.push_str(&self.emit_function(&f, &lam.name, None, &HashMap::new())?);
+            out.push('\n');
+        }
+        for ret in &self.task_rets.clone() {
+            let m = mangle_type(ret);
+            if matches!(ret, Type::Void) {
+                out.push_str(&format!(
+                    "static void cyz_task_join_{}(cyz_task_{}* t){{ pthread_join(t->thread, NULL); }}\n",
+                    m, m
+                ));
+            } else {
+                out.push_str(&format!(
+                    "static {} cyz_task_join_{}(cyz_task_{}* t){{ pthread_join(t->thread, NULL); return t->value; }}\n",
+                    self.cty(ret), m, m
+                ));
+            }
+        }
+        if !self.task_rets.is_empty() {
+            out.push('\n');
+        }
+
+        for f in self.functions.clone().into_iter().filter(|f| f.is_async) {
+            let ret = self.resolve_type(&f.ret_type);
+            let m = mangle_type(&ret);
+            let task = format!("cyz_task_{}", m);
+            let args = format!("{}__args", f.name);
+            out.push_str(&self.emit_function(&f, &format!("{}__body", f.name), None, &HashMap::new())?);
+            out.push('\n');
+            out.push_str(&format!("typedef struct {{ {}* task;", task));
+            for (ty, nm, _) in &f.params {
+                out.push_str(&format!(" {} {};", self.cty(ty), nm));
+            }
+            out.push_str(&format!(" }} {};\n", args));
+            out.push_str(&format!("static void* {}__thunk(void* p){{ {}* a=({}*)p;", f.name, args, args));
+            let call_args: Vec<String> = f.params.iter().map(|(_, nm, _)| format!("a->{}", nm)).collect();
+            if matches!(ret, Type::Void) {
+                out.push_str(&format!(" {}__body({});", f.name, call_args.join(", ")));
+            } else {
+                out.push_str(&format!(" a->task->value = {}__body({});", f.name, call_args.join(", ")));
+            }
+            out.push_str(" return NULL; }\n");
+            let mut ps = String::new();
+            for (i, (ty, nm, _)) in f.params.iter().enumerate() {
+                if i > 0 { ps.push_str(", "); }
+                ps.push_str(&format!("{} {}", self.cty(ty), nm));
+            }
+            if f.params.is_empty() { ps.push_str("void"); }
+            out.push_str(&format!("static {}* {}__start({}){{\n", task, f.name, ps));
+            out.push_str(&format!("  {}* t = ({}*)cyz_alloc(sizeof({}));\n", task, task, task));
+            out.push_str(&format!("  {}* a = ({}*)cyz_alloc(sizeof({}));\n", args, args, args));
+            out.push_str("  a->task = t;\n");
+            for (_, nm, _) in &f.params {
+                out.push_str(&format!("  a->{} = {};\n", nm, nm));
+            }
+            out.push_str(&format!("  pthread_create(&t->thread, NULL, {}__thunk, a);\n", f.name));
+            out.push_str("  return t;\n}\n\n");
+        }
+
         let has_main = self.functions.iter().any(|f| f.name == "main");
-        for f in &self.functions.clone() {
-            out.push_str(&self.emit_function(f, &f.name, None, &HashMap::new())?);
+        for f in self.functions.clone().into_iter().filter(|f| !f.is_async) {
+            out.push_str(&self.emit_function(&f, &f.name, None, &HashMap::new())?);
             out.push('\n');
         }
         for inst in &self.inst_funcs.clone() {
@@ -1028,6 +1312,28 @@ impl Codegen {
 
     fn emit_type_defs(&self) -> String {
         let mut s = String::new();
+        for ret in &self.task_rets {
+            let m = mangle_type(ret);
+            if matches!(ret, Type::Void) {
+                s.push_str(&format!("typedef struct {{ pthread_t thread; }} cyz_task_{};\n", m));
+            } else {
+                s.push_str(&format!("typedef struct {{ pthread_t thread; {} value; }} cyz_task_{};\n", self.cty(ret), m));
+            }
+        }
+        if !self.task_rets.is_empty() {
+            s.push('\n');
+        }
+        for (name, params, ret) in &self.fn_type_defs {
+            let p = if params.is_empty() {
+                "void".to_string()
+            } else {
+                params.iter().map(|t| self.cty(t)).collect::<Vec<_>>().join(", ")
+            };
+            s.push_str(&format!("typedef {} (*{})({});\n", self.cty(ret), name, p));
+        }
+        if !self.fn_type_defs.is_empty() {
+            s.push('\n');
+        }
         for def in self.enum_defs.values() {
             s.push_str(&format!("typedef int32_t cyz_{};\n", def.name));
         }
@@ -1049,6 +1355,73 @@ impl Codegen {
             let _ = &def.name;
         }
         if !self.inst_structs.is_empty() {
+            s.push('\n');
+        }
+        s
+    }
+
+    fn emit_dyn_defs(&self) -> String {
+        let mut s = String::new();
+        for (tr, ty) in &self.dyn_impls {
+            let Some(tdef) = self.traits.get(tr) else { continue; };
+            for m in &tdef.methods {
+                if let Some(c) = self.methods.get(&(self.type_key(ty), m.name.clone())) {
+                    s.push_str(&format!("{} {}(", self.cty(&c.ret), c.c_name));
+                    for (i, p) in c.params.iter().enumerate() {
+                        if i > 0 { s.push_str(", "); }
+                        s.push_str(&self.cty(p));
+                    }
+                    if c.params.is_empty() { s.push_str("void"); }
+                    s.push_str(");\n");
+                }
+            }
+        }
+        if !self.dyn_impls.is_empty() {
+            s.push('\n');
+        }
+        let mut trait_names: Vec<&String> = self.traits.keys().collect();
+        trait_names.sort();
+        for name in &trait_names {
+            s.push_str(&format!("typedef struct {{ void* obj; void** vtable; }} cyz_dyn_{};\n", name));
+        }
+        if !trait_names.is_empty() {
+            s.push('\n');
+        }
+        for (tr, ty) in &self.dyn_impls {
+            let Some(tdef) = self.traits.get(tr) else { continue; };
+            let impl_ty = self.resolve_type(ty);
+            let impl_cty = self.cty(&impl_ty);
+            let vt = format!("cyz_vt_{}_{}", tr, mangle_type(&impl_ty));
+            let mut entries: Vec<String> = Vec::new();
+            for m in &tdef.methods {
+                let Some(c) = self.methods.get(&(self.type_key(ty), m.name.clone())) else {
+                    entries.push("(void*)0".to_string());
+                    continue;
+                };
+                let wrap = format!("cyz_dynwrap_{}_{}_{}", tr, mangle_type(&impl_ty), m.name);
+                let mut sig = format!("static {} {}(void* self", self.cty(&c.ret), wrap);
+                let mut call = format!("{}(*(({}*)self)", c.c_name, impl_cty);
+                for (i, p) in c.params.iter().skip(1).enumerate() {
+                    sig.push_str(&format!(", {} p{}", self.cty(p), i));
+                    call.push_str(&format!(", p{}", i));
+                }
+                sig.push(')');
+                call.push(')');
+                if matches!(c.ret, Type::Void) {
+                    s.push_str(&format!("{}{{ {}; }}\n", sig, call));
+                } else {
+                    s.push_str(&format!("{}{{ return {}; }}\n", sig, call));
+                }
+                entries.push(format!("(void*){}", wrap));
+            }
+            s.push_str(&format!("static void* {}[] = {{{}}};\n", vt, entries.join(", ")));
+            let helper = format!("cyz_dyn_make_{}_{}", tr, mangle_type(&impl_ty));
+            s.push_str(&format!(
+                "static cyz_dyn_{} {}({} v){{ cyz_dyn_{} d; d.obj = cyz_alloc(sizeof({})); *(({}*)d.obj) = v; d.vtable = {}; return d; }}\n",
+                tr, helper, impl_cty, tr, impl_cty, impl_cty, vt
+            ));
+        }
+        if !self.dyn_impls.is_empty() {
             s.push('\n');
         }
         s
@@ -1192,7 +1565,7 @@ impl Codegen {
                     let qual = if v.is_const { "const " } else { "" };
                     let c_name = self.c_ident(&v.name);
                     if let Some(init) = &v.init {
-                        format!("{}{}{} {} = {};\n", pad, qual, cty, c_name, self.emit_expr(init)?)
+                        format!("{}{}{} {} = {};\n", pad, qual, cty, c_name, self.coerce_to(init, &ty)?)
                     } else {
                         format!("{}{}{} {};\n", pad, qual, cty, c_name)
                     }
@@ -1379,6 +1752,13 @@ impl Codegen {
                 s
             }
             Stmt::Throw(e, _) => format!("{}cyz_throw({});\n", pad, self.emit_expr(e)?),
+            Stmt::Splice(body, _) => {
+                let mut s = String::new();
+                for st in body {
+                    s.push_str(&self.emit_stmt(st, indent)?);
+                }
+                s
+            }
         })
     }
 
@@ -1573,7 +1953,8 @@ impl Codegen {
             }
             ExprKind::Assign(l, r) => {
                 let lhs = self.emit_assign_lhs(l)?;
-                format!("({} = {})", lhs, self.emit_expr(r)?)
+                let expected = self.infer_expr_type(l).unwrap_or(Type::Void);
+                format!("({} = {})", lhs, self.coerce_to(r, &expected)?)
             }
             ExprKind::Cast(inner, ty) => {
                 let resolved = self.resolve_type(ty);
@@ -1583,15 +1964,33 @@ impl Codegen {
                     format!("(({}){})", self.cty(&resolved), self.emit_expr(inner)?)
                 }
             }
+            ExprKind::Lambda(l) => {
+                let key = (l.span.start, l.span.end);
+                self.lambda_names.get(&key).cloned().unwrap_or_else(|| "cyz_lambda_missing".to_string())
+            }
+            ExprKind::Await(inner) => {
+                let t = match self.infer_expr_type(inner) {
+                    Some(Type::Task(t)) => *t,
+                    _ => Type::Void,
+                };
+                format!("cyz_task_join_{}({})", mangle_type(&self.resolve_type(&t)), self.emit_expr(inner)?)
+            }
             ExprKind::InterpolatedString(parts) => {
                 let mut fmt = String::new();
                 let mut cargs: Vec<String> = Vec::new();
                 for p in parts {
                     match p {
                         InterpPart::Lit(s) => fmt.push_str(&escape_c_fmt(s)),
-                        InterpPart::Positional => {}
-                        InterpPart::Expr(ex) => {
-                            let (spec, expr_s) = self.format_for_expr(ex)?;
+                        InterpPart::Positional(spec) => {
+                            fmt.push('{');
+                            if let Some(spec) = spec {
+                                fmt.push(':');
+                                fmt.push_str(&format_spec_text(spec));
+                            }
+                            fmt.push('}');
+                        }
+                        InterpPart::Expr(ex, spec) => {
+                            let (spec, expr_s) = self.format_for_expr_spec(ex, spec)?;
                             fmt.push_str(&spec);
                             cargs.push(expr_s);
                         }
@@ -1762,7 +2161,11 @@ impl Codegen {
                     }
                 }
             }
-            out.push(self.emit_expr(a)?);
+            let coerced = match params.and_then(|ps| ps.get(i)) {
+                Some(p) => self.coerce_to(a, p)?,
+                None => self.emit_expr(a)?,
+            };
+            out.push(coerced);
         }
         Ok(out)
     }
@@ -1783,6 +2186,24 @@ impl Codegen {
             return Ok(self.instantiate_generic_method(owner, name));
         }
         Ok(None)
+    }
+
+    fn coerce_to(&mut self, e: &Expr, expected: &Type) -> Result<String, String> {
+        let expected = self.resolve_type(expected);
+        if let Type::Dyn(tr) = &expected {
+            if let Some(got) = self.infer_expr_type(e) {
+                let got = self.resolve_type(&got);
+                if !matches!(got, Type::Dyn(_)) {
+                    return Ok(format!(
+                        "cyz_dyn_make_{}_{}({})",
+                        tr,
+                        mangle_type(&got),
+                        self.emit_expr(e)?
+                    ));
+                }
+            }
+        }
+        self.emit_expr(e)
     }
 
     fn emit_call(&mut self, callee: &Expr, args: &[Expr]) -> Result<String, String> {
@@ -1806,6 +2227,32 @@ impl Codegen {
                 }
             }
             if let Some(ot) = self.infer_expr_type(obj) {
+                if let Type::Dyn(tr) = self.resolve_type(&ot) {
+                    let tdef = self.traits.get(&tr).cloned();
+                    if let Some(tdef) = tdef {
+                        if let Some(idx) = tdef.methods.iter().position(|m| m.name == *method) {
+                            let sig = tdef.methods[idx].clone();
+                            let obj_s = self.emit_expr(obj)?;
+                            let a = self.emit_args(args, Some(&sig.params))?;
+                            let mut fp = format!("{} (*)(void*", self.cty(&sig.ret_type));
+                            for p in &sig.params {
+                                fp.push_str(", ");
+                                fp.push_str(&self.cty(p));
+                            }
+                            fp.push(')');
+                            let mut rest = String::new();
+                            for x in a {
+                                rest.push_str(", ");
+                                rest.push_str(&x);
+                            }
+                            return Ok(format!(
+                                "(({})(({}).vtable[{}]))(({}).obj{})",
+                                fp, obj_s, idx, obj_s, rest
+                            ));
+                        }
+                    }
+                    return Err(crate::messages::codegen_unknown_dyn_method(method));
+                }
                 if let Type::Array(inner) = self.resolve_type(&ot) {
                     return self.emit_array_method(obj, &inner, method, args);
                 }
@@ -1835,6 +2282,9 @@ impl Codegen {
             }
             let params = self.func_params.get(name).cloned();
             let a = self.emit_args(args, params.as_ref())?;
+            if self.async_funcs.contains(name) {
+                return Ok(format!("{}__start({})", name, a.join(", ")));
+            }
             return Ok(format!("{}({})", name, a.join(", ")));
         }
         let c = self.emit_expr(callee)?;
@@ -1922,19 +2372,24 @@ impl Codegen {
             for p in parts {
                 match p {
                     InterpPart::Lit(s) => fmt.push_str(&escape_c_fmt(s)),
-                    InterpPart::Positional => {
+                    InterpPart::Positional(spec) => {
                         if pos_i < args.len() {
-                            let (spec, expr_s) = self.format_for_expr(&args[pos_i])?;
-                            fmt.push_str(&spec);
+                            let (spec_s, expr_s) = self.format_for_expr_spec(&args[pos_i], spec)?;
+                            fmt.push_str(&spec_s);
                             cargs.push(expr_s);
                             pos_i += 1;
                         } else {
-                            fmt.push_str("{}");
+                            fmt.push('{');
+                            if let Some(spec) = spec {
+                                fmt.push(':');
+                                fmt.push_str(&format_spec_text(spec));
+                            }
+                            fmt.push('}');
                         }
                     }
-                    InterpPart::Expr(ex) => {
-                        let (spec, expr_s) = self.format_for_expr(ex)?;
-                        fmt.push_str(&spec);
+                    InterpPart::Expr(ex, spec) => {
+                        let (spec_s, expr_s) = self.format_for_expr_spec(ex, spec)?;
+                        fmt.push_str(&spec_s);
                         cargs.push(expr_s);
                     }
                 }
@@ -1978,6 +2433,157 @@ impl Codegen {
         let expr_s = self.emit_expr(e)?;
         let ty = ty.unwrap_or(Type::Int32);
         Ok(self.format_with(&ty, &expr_s))
+    }
+
+    fn format_for_expr_spec(&mut self, e: &Expr, spec: &Option<FormatSpec>) -> Result<(String, String), String> {
+        let ty = self.infer_expr_type(e);
+        let expr_s = self.emit_expr(e)?;
+        let ty = ty.unwrap_or(Type::Int32);
+        Ok(match spec {
+            Some(spec) => self.format_with_spec(&ty, &expr_s, spec),
+            None => self.format_with(&ty, &expr_s),
+        })
+    }
+
+    fn format_with_spec(&self, ty: &Type, expr_s: &str, spec: &FormatSpec) -> (String, String) {
+        let ty = self.resolve_type(ty);
+        let stringish = matches!(ty, Type::String | Type::Bool | Type::Array(_))
+            || self.is_struct_like(&ty)
+            || self.is_enum(&ty)
+            || matches!(ty, Type::Ptr(_) | Type::Ref(_));
+        if spec.ty == Some('s') || (spec.ty.is_none() && stringish) {
+            let (inner_spec, inner_arg) = self.format_with(&ty, expr_s);
+            if inner_spec == "%s" {
+                return self.apply_width("%s", &inner_arg, spec);
+            }
+            // Convert to a string first, then align/pad it.
+            let arg = format!("cyz_format(\"{}\", {})", escape_c(&inner_spec), inner_arg);
+            return self.apply_width("%s", &arg, spec);
+        }
+        let kind = spec.ty;
+        match kind {
+            Some('f') | Some('e') => {
+                let conv = kind.unwrap();
+                let inner = self.apply_width(&format!("%{}", conv), expr_s, spec);
+                inner
+            }
+            Some('b') => {
+                let width = spec.width.unwrap_or(0);
+                let zero = if spec.zero || spec.fill == Some('0') { 1 } else { 0 };
+                let arg = format!("cyz_format_bin((unsigned long long)({}), {}, {})", expr_s, width, zero);
+                if spec.align == Some('^') || spec.fill.map(|c| c != ' ' && c != '0').unwrap_or(false) {
+                    let fill = spec.fill.unwrap_or(' ');
+                    let align = spec.align.unwrap_or('>');
+                    return (
+                        "%s".into(),
+                        format!("cyz_pad_str({}, {}, '{}', '{}')", arg, width, escape_c_char(fill), align),
+                    );
+                }
+                ("%s".into(), arg)
+            }
+            Some('x') | Some('X') | Some('o') | Some('d') | None => {
+                let conv = kind.unwrap_or_else(|| match ty {
+                    Type::Float32 | Type::Float64 => 'f',
+                    Type::Bool | Type::String | Type::Array(_) => 's',
+                    Type::Char => 'c',
+                    Type::Ptr(_) | Type::Ref(_) | Type::Void => 'p',
+                    _ if self.is_struct_like(&ty) || self.is_enum(&ty) => 's',
+                    _ => 'd',
+                });
+                if conv == 's' {
+                    let (inner_spec, inner_arg) = self.format_with(&ty, expr_s);
+                    let arg = if inner_spec == "%s" {
+                        inner_arg
+                    } else {
+                        format!("cyz_format(\"{}\", {})", escape_c(&inner_spec), inner_arg)
+                    };
+                    return self.apply_width("%s", &arg, spec);
+                }
+                if conv == 'c' {
+                    return self.apply_width("%c", expr_s, spec);
+                }
+                if conv == 'p' {
+                    return self.apply_width("%p", &format!("(void*)({})", expr_s), spec);
+                }
+                if conv == 'f' {
+                    return self.apply_width("%f", expr_s, spec);
+                }
+                let signed = matches!(
+                    ty,
+                    Type::Int8 | Type::Int16 | Type::Int32 | Type::Int64 | Type::Int128
+                );
+                let (length, cast) = match ty {
+                    Type::Int64 | Type::Uint64 => ("ll", String::new()),
+                    Type::Int128 => ("", " (long long)".to_string()),
+                    Type::Uint128 => ("", " (unsigned long long)".to_string()),
+                    _ => ("", String::new()),
+                };
+                let c = match conv {
+                    'd' if signed => 'd',
+                    'd' => 'u',
+                    'x' => 'x',
+                    'X' => 'X',
+                    'o' => 'o',
+                    _ => 'd',
+                };
+                let fmt = format!("%{}{}{}", length, c, "");
+                let arg = if cast.is_empty() {
+                    expr_s.to_string()
+                } else {
+                    format!("({}){}", cast.trim(), expr_s)
+                };
+                self.apply_width(&fmt, &arg, spec)
+            }
+            _ => self.format_with(&ty, expr_s),
+        }
+    }
+
+    /// Add Rust-style width/alignment/flags to a C printf conversion. Custom
+    /// fill characters and centre alignment are implemented by formatting to a
+    /// string first and padding it at runtime.
+    fn apply_width(&self, conv: &str, expr_s: &str, spec: &FormatSpec) -> (String, String) {
+        let custom_fill = spec.fill.map(|c| c != ' ' && c != '0').unwrap_or(false);
+        let use_pad = spec.width.is_some() && (custom_fill || spec.align == Some('^'));
+        let mut flags = String::new();
+        if spec.align == Some('<') {
+            flags.push('-');
+        }
+        if spec.sign == Some('+') {
+            flags.push('+');
+        }
+        if spec.alternate {
+            flags.push('#');
+        }
+        let zero = spec.zero || (spec.fill == Some('0') && spec.align != Some('<'));
+        if zero && !use_pad {
+            flags.push('0');
+        }
+        let mut out = String::from("%");
+        out.push_str(&flags);
+        if !use_pad {
+            if let Some(w) = spec.width {
+                out.push_str(&w.to_string());
+            }
+        }
+        if let Some(p) = spec.precision {
+            out.push('.');
+            out.push_str(&p.to_string());
+        }
+        // The conversion may already carry a length modifier; split it from the
+        // leading `%` and trailing conversion character.
+        let body = conv.trim_start_matches('%');
+        out.push_str(body);
+        if use_pad {
+            let fill = spec.fill.unwrap_or(' ');
+            let align = spec.align.unwrap_or('>');
+            let width = spec.width.unwrap();
+            let inner = format!("cyz_format(\"{}\", {})", escape_c(&out), expr_s);
+            return (
+                "%s".into(),
+                format!("cyz_pad_str({}, {}, '{}', '{}')", inner, width, escape_c_char(fill), align),
+            );
+        }
+        (out, expr_s.to_string())
     }
 
     fn format_for_type(&self, ty: &Type, expr_s: &str) -> (String, String) {
@@ -2028,7 +2634,15 @@ impl Codegen {
             ExprKind::Ident(name) => self.lookup(name).map(|t| match t {
                 Type::Ref(inner) | Type::Ptr(inner) => *inner,
                 other => other,
+            }).or_else(|| {
+                let params = self.func_params.get(name)?.clone();
+                let ret = self.func_ret.get(name)?.clone();
+                Some(Type::Function(params, Box::new(ret)))
             }),
+            ExprKind::Lambda(l) => Some(Type::Function(
+                l.params.iter().map(|p| p.0.clone()).collect(),
+                Box::new(l.ret.clone()),
+            )),
             ExprKind::Array(elems) => {
                 let inner = elems
                     .first()
@@ -2057,6 +2671,9 @@ impl Codegen {
                     }
                     if let Some(ot) = self.infer_expr_type_depth(obj, depth + 1) {
                         let resolved = self.resolve_type(&ot);
+                        if let Type::Dyn(tr) = &resolved {
+                            return self.traits.get(tr).and_then(|d| d.methods.iter().find(|m| m.name == *method)).map(|m| m.ret_type.clone());
+                        }
                         if let Type::Array(inner) = resolved {
                             return match method.as_str() {
                                 "pop" | "remove" => Some(*inner),
@@ -2080,10 +2697,20 @@ impl Codegen {
                     if name == "printf" {
                         return Some(Type::Void);
                     }
-                    return self.func_ret.get(name).cloned();
+                    return self.func_ret.get(name).cloned().map(|ret| {
+                        if self.async_funcs.contains(name) {
+                            Type::Task(Box::new(ret))
+                        } else {
+                            ret
+                        }
+                    });
                 }
                 None
             }
+            ExprKind::Await(inner) => match self.infer_expr_type_depth(inner, depth + 1)? {
+                Type::Task(t) => Some(*t),
+                _ => None,
+            },
             ExprKind::GenericCall(callee, type_args, _) => {
                 let ExprKind::Ident(name) = &callee.kind else { return None; };
                 let resolved: Vec<Type> = type_args.iter().map(|t| self.resolve_type(t)).collect();
@@ -2193,6 +2820,13 @@ fn mangle_type(t: &Type) -> String {
         Type::Ref(inner) => format!("ref_{}", mangle_type(inner)),
         Type::Named(n) => n.clone(),
         Type::Generic(n, args) => format!("{}__{}", n, args.iter().map(mangle_type).collect::<Vec<_>>().join("_")),
+        Type::Function(params, ret) => format!(
+            "fn_{}_r_{}",
+            params.iter().map(mangle_type).collect::<Vec<_>>().join("_"),
+            mangle_type(ret)
+        ),
+        Type::Task(inner) => format!("task_{}", mangle_type(inner)),
+        Type::Dyn(name) => format!("dyn_{}", name),
     }
 }
 
@@ -2405,7 +3039,7 @@ fn collect_types_expr(e: &Expr, types: &mut Vec<Type>, calls: &mut Vec<(String, 
         }
         ExprKind::InterpolatedString(parts) => {
             for p in parts {
-                if let InterpPart::Expr(ex) = p {
+                if let InterpPart::Expr(ex, _) = p {
                     collect_types_expr(ex, types, calls);
                 }
             }
@@ -2501,6 +3135,7 @@ fn rewrite_stmt(st: &mut Stmt, map: &HashMap<String, String>) {
             rewrite_stmts(catch_body, map);
         }
         Stmt::Throw(e, _) => rewrite_expr(e, map),
+        Stmt::Splice(body, _) => rewrite_stmts(body, map),
         _ => {}
     }
 }
@@ -2572,7 +3207,7 @@ fn rewrite_expr(e: &mut Expr, map: &HashMap<String, String>) {
         ExprKind::Cast(inner, _) => rewrite_expr(inner, map),
         ExprKind::InterpolatedString(parts) => {
             for p in parts {
-                if let InterpPart::Expr(ex) = p {
+                if let InterpPart::Expr(ex, _) = p {
                     rewrite_expr(ex, map);
                 }
             }
@@ -2605,6 +3240,8 @@ fn escape_c(s: &str) -> String {
             '\t' => o.push_str("\\t"),
             '\r' => o.push_str("\\r"),
             '\0' => o.push_str("\\0"),
+            '\u{1}' => o.push('{'),
+            '\u{2}' => o.push('}'),
             _ => o.push(c),
         }
     }
@@ -2633,10 +3270,44 @@ fn escape_c_fmt(s: &str) -> String {
             '\n' => o.push_str("\\n"),
             '\t' => o.push_str("\\t"),
             '\r' => o.push_str("\\r"),
+            '\u{1}' => o.push('{'),
+            '\u{2}' => o.push('}'),
             _ => o.push(c),
         }
     }
     o
+}
+
+fn format_spec_text(spec: &FormatSpec) -> String {
+    let mut s = String::new();
+    match (spec.fill, spec.align) {
+        (Some(f), Some(a)) => {
+            s.push(f);
+            s.push(a);
+        }
+        (None, Some(a)) => s.push(a),
+        _ => {}
+    }
+    if let Some(sign) = spec.sign {
+        s.push(sign);
+    }
+    if spec.alternate {
+        s.push('#');
+    }
+    if spec.zero {
+        s.push('0');
+    }
+    if let Some(w) = spec.width {
+        s.push_str(&w.to_string());
+    }
+    if let Some(p) = spec.precision {
+        s.push('.');
+        s.push_str(&p.to_string());
+    }
+    if let Some(t) = spec.ty {
+        s.push(t);
+    }
+    s
 }
 
 // ------------------------------------------------------------------
@@ -2670,6 +3341,27 @@ static void* cyz_alloc(size_t n){
 static char* cyz_strdup(const char* s){ size_t n = strlen(s) + 1; char* p = (char*)cyz_alloc(n); memcpy(p, s, n); return p; }
 static char* cyz_input(void){ char buf[4096]; if(!fgets(buf, sizeof(buf), stdin)) buf[0] = 0; size_t n = strlen(buf); if(n && buf[n-1] == '\n') buf[n-1] = 0; return cyz_strdup(buf); }
 static cyz_string cyz_format(const char* fmt, ...){ va_list ap; va_start(ap, fmt); va_list ap2; va_copy(ap2, ap); int n = vsnprintf(NULL, 0, fmt, ap); va_end(ap); if(n < 0){ va_end(ap2); return cyz_strdup(""); } char* buf = (char*)cyz_alloc((size_t)n + 1); vsnprintf(buf, (size_t)n + 1, fmt, ap2); va_end(ap2); return buf; }
+static cyz_string cyz_pad_str(cyz_string s, int width, char fill, char align){
+  int n = s ? (int)strlen(s) : 0;
+  if(n >= width) return s ? s : "";
+  char* out = (char*)cyz_alloc((size_t)width + 1);
+  int pad = width - n;
+  if(align == '<'){ memcpy(out, s, (size_t)n); memset(out + n, fill, (size_t)pad); }
+  else if(align == '^'){ int left = pad / 2; memset(out, fill, (size_t)left); memcpy(out + left, s, (size_t)n); memset(out + left + n, fill, (size_t)(pad - left)); }
+  else { memset(out, fill, (size_t)pad); memcpy(out + pad, s, (size_t)n); }
+  out[width] = 0;
+  return out;
+}
+static cyz_string cyz_format_bin(unsigned long long v, int width, int zero){
+  char tmp[65]; int n = 0;
+  if(v == 0){ tmp[n++] = '0'; }
+  while(v && n < 64){ tmp[n++] = (char)('0' + (v & 1)); v >>= 1; }
+  while(zero && n < width){ tmp[n++] = '0'; }
+  char* out = (char*)cyz_alloc((size_t)n + 1);
+  for(int i = 0; i < n; i++) out[i] = tmp[n - 1 - i];
+  out[n] = 0;
+  return out;
+}
 
 /* Error handling: setjmp/longjmp with a string value. */
 static jmp_buf* cyz_err_top = NULL;

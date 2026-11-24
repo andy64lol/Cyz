@@ -152,6 +152,7 @@ pub struct Analyzer<'a> {
     include_dirs: Vec<PathBuf>,
     globals: HashMap<String, Symbol>,
     funcs: HashMap<String, FuncSig>,
+    async_funcs: HashSet<String>,
     generic_funcs: HashMap<String, Function>,
     /// Exported module functions addressed as `module.member`.
     module_funcs: HashMap<String, FuncSig>,
@@ -190,6 +191,7 @@ impl<'a> Analyzer<'a> {
             include_dirs,
             globals: HashMap::new(),
             funcs: HashMap::new(),
+            async_funcs: HashSet::new(),
             generic_funcs: HashMap::new(),
             module_funcs: HashMap::new(),
             module_globals: HashMap::new(),
@@ -401,6 +403,11 @@ impl<'a> Analyzer<'a> {
     fn check_type_compat(&mut self, expected: &Type, got: &Type, got_expr: Option<&Expr>, span: Span, ctx: &str) {
         let expected = self.resolve_type(expected);
         let got = self.resolve_type(got);
+        if let Type::Dyn(tr) = &expected {
+            if !matches!(got, Type::Dyn(_)) && self.implements_trait(tr, &got) {
+                return;
+            }
+        }
         if !types_compatible(&expected, &got, got_expr) {
             self.err_note(
                 span,
@@ -501,6 +508,11 @@ impl<'a> Analyzer<'a> {
             Type::Array(inner) => Type::Array(Box::new(self.resolve_type_depth(inner, depth + 1))),
             Type::Ptr(inner) => Type::Ptr(Box::new(self.resolve_type_depth(inner, depth + 1))),
             Type::Ref(inner) => Type::Ref(Box::new(self.resolve_type_depth(inner, depth + 1))),
+            Type::Function(params, ret) => Type::Function(
+                params.iter().map(|p| self.resolve_type_depth(p, depth + 1)).collect(),
+                Box::new(self.resolve_type_depth(ret, depth + 1)),
+            ),
+            Type::Task(inner) => Type::Task(Box::new(self.resolve_type_depth(inner, depth + 1))),
             other => other.clone(),
         }
     }
@@ -530,6 +542,16 @@ impl<'a> Analyzer<'a> {
                 }
             }
             Type::Array(inner) | Type::Ptr(inner) | Type::Ref(inner) => self.check_type_known(inner, span),
+            Type::Function(params, ret) => {
+                for p in params { self.check_type_known(p, span); }
+                self.check_type_known(ret, span);
+            }
+            Type::Task(inner) => self.check_type_known(inner, span),
+            Type::Dyn(name) => {
+                if !self.traits.contains_key(name) {
+                    self.err(span, crate::messages::sema_unknown_trait(name));
+                }
+            }
             Type::Void => self.err(span, crate::messages::sema_void_not_allowed()),
             _ => {}
         }
@@ -575,6 +597,14 @@ impl<'a> Analyzer<'a> {
     }
 
 
+    fn implements_trait(&self, tr: &str, ty: &Type) -> bool {
+        let Some(def) = self.traits.get(tr) else { return false; };
+        let ty = self.resolve_type(ty);
+        def.methods.keys().all(|m| {
+            self.methods.iter().any(|d| d.name == *m && types_exact_eq(&self.resolve_type(&d.owner), &ty))
+        })
+    }
+
     fn find_method(&self, owner: &Type, name: &str) -> Option<FuncSig> {
         let owner = self.resolve_type(owner);
         for def in &self.methods {
@@ -613,6 +643,12 @@ fn substitute_type(t: &Type, map: &HashMap<String, Type>) -> Type {
         Type::Array(inner) => Type::Array(Box::new(substitute_type(inner, map))),
         Type::Ptr(inner) => Type::Ptr(Box::new(substitute_type(inner, map))),
         Type::Ref(inner) => Type::Ref(Box::new(substitute_type(inner, map))),
+        Type::Function(params, ret) => Type::Function(
+            params.iter().map(|p| substitute_type(p, map)).collect(),
+            Box::new(substitute_type(ret, map)),
+        ),
+        Type::Task(inner) => Type::Task(Box::new(substitute_type(inner, map))),
+        Type::Dyn(n) => Type::Dyn(n.clone()),
         other => other.clone(),
     }
 }
@@ -647,6 +683,13 @@ fn type_name(t: &Type) -> String {
         Type::Ref(inner) => format!("ref {}", type_name(inner)),
         Type::Named(n) => n.clone(),
         Type::Generic(n, args) => format!("{}[{}]", n, args.iter().map(type_name).collect::<Vec<_>>().join(", ")),
+        Type::Function(params, ret) => format!(
+            "fn({}) -> {}",
+            params.iter().map(type_name).collect::<Vec<_>>().join(", "),
+            type_name(ret)
+        ),
+        Type::Task(inner) => format!("task<{}>", type_name(inner)),
+        Type::Dyn(n) => format!("dyn {}", n),
     }
 }
 
@@ -1208,6 +1251,9 @@ impl<'a> Analyzer<'a> {
                     };
                     self.current_generics = saved;
                     if f.generics.is_empty() {
+                        if f.is_async {
+                            self.async_funcs.insert(f.name.clone());
+                        }
                         self.funcs.insert(f.name.clone(), sig);
                     } else {
                         self.generic_funcs.insert(f.name.clone(), f.clone());
@@ -1714,6 +1760,7 @@ impl<'a> Analyzer<'a> {
                 }
                 self.flow.reachable = false;
             }
+            Stmt::Splice(body, _) => self.analyze_block_stmts(body),
         }
     }
 
@@ -1987,6 +2034,8 @@ impl<'a> Analyzer<'a> {
                         self.err(e.span, crate::messages::sema_used_before_assignment(name));
                     }
                     self.mark_used(name);
+                } else if self.module_names.contains(name) {
+                    return;
                 } else if self.is_declared_in_outer_scope(name) {
                     self.err_note(e.span, crate::messages::sema_var_not_accessible_nested(name), crate::messages::sema_var_not_accessible_nested_note().to_string());
                 } else {
@@ -2042,9 +2091,35 @@ impl<'a> Analyzer<'a> {
                     }
                 }
             }
+            ExprKind::Await(inner) => {
+                self.check_expr(inner);
+                match self.infer_expr_type(inner) {
+                    Some(Type::Task(_)) => {}
+                    Some(t) => self.err(e.span, crate::messages::sema_await_task(&type_name(&t))),
+                    None => {}
+                }
+            }
+            ExprKind::Lambda(l) => {
+                self.check_type_known(&l.ret, l.span);
+                let prev_ret = self.current_ret.clone();
+                let prev_flow = std::mem::replace(&mut self.flow, Flow::new());
+                self.current_ret = Some(self.resolve_type(&l.ret));
+                self.push_scope();
+                for (ty, name, sp) in &l.params {
+                    self.check_type_known(ty, *sp);
+                    let ty = self.resolve_type(ty);
+                    if let Some(id) = self.declare_local(name, ty, false, true, *sp, SymKind::Param) {
+                        self.flow.initialized.insert(id);
+                    }
+                }
+                self.analyze_block_stmts(&l.body);
+                self.pop_scope(l.span);
+                self.current_ret = prev_ret;
+                self.flow = prev_flow;
+            }
             ExprKind::InterpolatedString(parts) => {
                 for p in parts {
-                    if let InterpPart::Expr(ex) = p {
+                    if let InterpPart::Expr(ex, _) = p {
                         self.check_expr(ex);
                     }
                 }
@@ -2379,6 +2454,15 @@ impl<'a> Analyzer<'a> {
                 }
             }
             if let Some(ot) = self.infer_expr_type(obj) {
+                if let Type::Dyn(tr) = self.resolve_type(&ot) {
+                    if let Some(sig) = self.traits.get(&tr).and_then(|d| d.methods.get(method)).cloned() {
+                        self.check_expr(obj);
+                        self.check_sig_args(method, &sig, args, span);
+                    } else {
+                        self.err(span, crate::messages::sema_unknown_method(&format!("dyn {}", tr), method));
+                    }
+                    return;
+                }
                 if let Type::Array(inner) = self.resolve_type(&ot) {
                     self.check_array_method(obj, &inner, method, args, span);
                     return;
@@ -2421,6 +2505,14 @@ impl<'a> Analyzer<'a> {
                     }
                 }
                 return;
+            }
+            if let Some(sym) = self.lookup_var(name, callee.span) {
+                if let Type::Function(params, ret) = self.resolve_type(&sym.ty) {
+                    self.mark_used(name);
+                    let sig = FuncSig { ret: *ret, params, span, generics: Vec::new(), is_variadic: false };
+                    self.check_sig_args(name, &sig, args, span);
+                    return;
+                }
             }
             if let Some(sig) = self.funcs.get(name).cloned() {
                 self.check_sig_args(name, &sig, args, span);
@@ -2582,14 +2674,14 @@ impl<'a> Analyzer<'a> {
         }
         match &args[0].kind {
             ExprKind::InterpolatedString(parts) => {
-                let positional = parts.iter().filter(|p| matches!(p, InterpPart::Positional)).count();
+                let positional = parts.iter().filter(|p| matches!(p, InterpPart::Positional(_))).count();
                 if positional > args.len() - 1 {
                     self.err(span, crate::messages::sema_printf_missing_args(positional, args.len() - 1));
                 } else if args.len() - 1 > positional {
                     self.err(span, crate::messages::sema_printf_extra_args(positional, args.len() - 1));
                 }
                 for p in parts {
-                    if let InterpPart::Expr(e) = p {
+                    if let InterpPart::Expr(e, _) = p {
                         self.check_expr(e);
                     }
                 }
@@ -2647,7 +2739,17 @@ impl<'a> Analyzer<'a> {
             ExprKind::Ident(name) => self.lookup_var(name, e.span).map(|s| match &s.ty {
                 Type::Ref(inner) | Type::Ptr(inner) => (**inner).clone(),
                 other => other.clone(),
-            }),
+            }).or_else(|| self.funcs.get(name).map(|sig| {
+                Type::Function(sig.params.clone(), Box::new(sig.ret.clone()))
+            })),
+            ExprKind::Lambda(l) => Some(Type::Function(
+                l.params.iter().map(|p| self.resolve_type(&p.0)).collect(),
+                Box::new(self.resolve_type(&l.ret)),
+            )),
+            ExprKind::Await(inner) => match self.infer_expr_type(inner)? {
+                Type::Task(t) => Some(*t),
+                _ => None,
+            },
             ExprKind::Array(elems) => {
                 if elems.is_empty() {
                     None
@@ -2668,7 +2770,13 @@ impl<'a> Analyzer<'a> {
                     if name == "printf" {
                         return Some(Type::Void);
                     }
-                    return self.funcs.get(name).map(|s| s.ret.clone());
+                    return self.funcs.get(name).map(|s| {
+                        if self.async_funcs.contains(name) {
+                            Type::Task(Box::new(s.ret.clone()))
+                        } else {
+                            s.ret.clone()
+                        }
+                    });
                 }
                 if let ExprKind::Member(obj, method) = &callee.kind {
                     if let ExprKind::Ident(m) = &obj.kind {
@@ -2687,6 +2795,9 @@ impl<'a> Analyzer<'a> {
                     }
                     if let Some(ot) = self.infer_expr_type(obj) {
                         let resolved = self.resolve_type(&ot);
+                        if let Type::Dyn(tr) = &resolved {
+                            return self.traits.get(tr).and_then(|d| d.methods.get(method)).map(|s| s.ret.clone());
+                        }
                         if let Type::Array(inner) = resolved {
                             return match method.as_str() {
                                 "pop" | "remove" => Some(*inner),
@@ -2806,7 +2917,7 @@ pub fn analyze(program: &Program, filename: &str, source: &str, include_dirs: &[
                 }
             }
             Item::Include(_, _) | Item::ImportAs(_, _, _) | Item::Export(_, _) | Item::Extern(_) | Item::Struct(_) | Item::Union(_)
-            | Item::Enum(_) | Item::TypeAlias(_) | Item::Trait(_) | Item::Literal(_) => {}
+            | Item::Enum(_) | Item::TypeAlias(_) | Item::Trait(_) | Item::Literal(_) | Item::Macro(_) => {}
         }
     }
 
@@ -2825,6 +2936,7 @@ pub fn analyze(program: &Program, filename: &str, source: &str, include_dirs: &[
             Item::Trait(t) => t.span,
             Item::Impl(i) => i.span,
             Item::Literal(l) => l.span,
+            Item::Macro(m) => m.span,
         })
         .unwrap_or(Span::default());
     a.pop_scope(top_end);

@@ -1,14 +1,14 @@
-## Future language features (not yet implemented)
+## Future language features
 
-- [ ] **Closures / lambda expressions** and function values.
-- [ ] **Macros / compile-time metaprogramming**.
-- [ ] **Async/await and concurrency primitives**.
-- [ ] **Dynamic dispatch / vtables** for traits (currently monomorphized).
+- [x] **Closures / lambda expressions** and function values (non-capturing lambdas + function values).
+- [x] **Macros / compile-time metaprogramming** (expression and statement macros via `macro`).
+- [x] **Async/await and concurrency primitives** (pthread-backed `async`/`await` task handles).
+- [x] **Dynamic dispatch / vtables** for traits (`dyn Trait`).
 - [x] **Pattern guards** with complex expressions.
-- [ ] **Package manager** and remote dependency resolution.
-- [ ] **Incremental compilation and caching**.
-- [ ] **Language server (LSP)** and editor integration.
-- [ ] **Formatter** (`cyz fmt`) and linter.
+- [x] **Package manager** and remote dependency resolution (`cyz add`, git/cargo/path deps).
+- [x] **Incremental compilation and caching** (`cyz build` hash cache).
+- [x] **Language server (LSP)** and editor integration (`cyz lsp`).
+- [x] **Formatter** (`cyz fmt`) and linter (`cyz lint`).
 
 ## Completed
 

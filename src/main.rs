@@ -24,6 +24,7 @@ struct CompileArgs {
     shared: bool,
     cc: Option<String>,
     include_dirs: Vec<PathBuf>,
+    link_inputs: Vec<PathBuf>,
     debug: bool,
 }
 
@@ -65,7 +66,7 @@ fn main() {
 
 fn parse_args(args: &[String]) -> Result<CommandLine, String> {
     if let Some(first) = args.first() {
-        if matches!(first.as_str(), "build" | "run" | "check") {
+        if matches!(first.as_str(), "build" | "run" | "check" | "add" | "remove" | "fetch" | "update" | "lsp" | "fmt" | "lint") {
             return Ok(CommandLine::Project {
                 command: first.clone(),
                 args: args[1..].to_vec(),
@@ -258,6 +259,11 @@ fn compile(a: CompileArgs) {
             std::process::exit(1);
         }
     };
+    for li in &a.link_inputs {
+        if !link_inputs.iter().any(|x| x == li) {
+            link_inputs.push(li.clone());
+        }
+    }
 
     if a.emit_c {
         let c_path = if a.output_explicit {
@@ -336,6 +342,7 @@ fn compile(a: CompileArgs) {
             }
         }
         args.push("-lm".to_string());
+        args.push("-pthread".to_string());
         args.push("-o".to_string());
         args.push(output.clone());
         cmd.args(args);
@@ -348,6 +355,7 @@ fn compile(a: CompileArgs) {
             }
         }
         args.push("-lm".to_string());
+        args.push("-pthread".to_string());
         args.push("-o".to_string());
         args.push(output.clone());
         cmd.args(args);
@@ -413,6 +421,7 @@ struct Manifest {
     name: String,
     entry: String,
     deps: Vec<PathBuf>,
+    link_inputs: Vec<PathBuf>,
     dir: PathBuf,
 }
 
@@ -427,22 +436,119 @@ fn find_manifest() -> Option<PathBuf> {
     }
 }
 
-fn extract_dependency_path(value: &str) -> Option<String> {
-    if let Some(pos) = value.find("path") {
-        let rest = &value[pos + 4..];
-        let rest = rest.trim_start_matches(|c: char| c == '=' || c.is_whitespace());
-        if let Some(quote) = rest.chars().next() {
-            if quote == '"' || quote == '\'' {
-                let end = rest[1..].find(quote)?;
-                return Some(rest[1..1 + end].to_string());
+fn unquote(v: &str) -> String {
+    v.trim().trim_matches('"').trim_matches('\'').to_string()
+}
+
+fn parse_inline_table(value: &str) -> Option<std::collections::HashMap<String, String>> {
+    let v = value.trim();
+    if !v.starts_with('{') || !v.ends_with('}') {
+        return None;
+    }
+    let inner = &v[1..v.len() - 1];
+    let mut map = std::collections::HashMap::new();
+    for part in inner.split(',') {
+        let Some((k, val)) = part.split_once('=') else { continue; };
+        map.insert(k.trim().to_string(), unquote(val));
+    }
+    Some(map)
+}
+
+fn git_clone(url: &str, dest: &Path, opts: &std::collections::HashMap<String, String>) -> Result<(), String> {
+    if dest.exists() {
+        return Ok(());
+    }
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent).map_err(|e| messages::cli_failed_write(&parent.display().to_string(), e))?;
+    }
+    let mut cmd = Command::new("git");
+    cmd.args(["clone", "--depth", "1"]);
+    if let Some(b) = opts.get("branch").or_else(|| opts.get("tag")) {
+        cmd.args(["--branch", b]);
+    }
+    cmd.arg(url).arg(dest);
+    let status = cmd.status().map_err(|e| messages::cli_failed_run("git", e))?;
+    if !status.success() {
+        return Err(messages::cli_dependency_fetch_failed(url));
+    }
+    if let Some(rev) = opts.get("rev") {
+        let status = Command::new("git")
+            .args(["-C", &dest.display().to_string(), "fetch", "--depth", "1", "origin", rev])
+            .status()
+            .map_err(|e| messages::cli_failed_run("git", e))?;
+        if status.success() {
+            let _ = Command::new("git")
+                .args(["-C", &dest.display().to_string(), "checkout", rev])
+                .status();
+        }
+    }
+    Ok(())
+}
+
+fn cargo_build_dep(path: &Path) -> Result<Vec<PathBuf>, String> {
+    let status = Command::new("cargo")
+        .args(["build", "--release"])
+        .current_dir(path)
+        .status()
+        .map_err(|e| messages::cli_failed_run("cargo", e))?;
+    if !status.success() {
+        return Err(messages::cli_dependency_build_failed(&path.display().to_string()));
+    }
+    let mut libs = Vec::new();
+    for sub in ["target/release", "target/release/deps"] {
+        let dir = path.join(sub);
+        let Ok(entries) = fs::read_dir(&dir) else { continue; };
+        for e in entries.flatten() {
+            let p = e.path();
+            let is_lib = p.file_name().and_then(|n| n.to_str()).map(|n| n.starts_with("lib")).unwrap_or(false);
+            let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("");
+            if is_lib && matches!(ext, "a" | "so" | "dylib") {
+                libs.push(p);
             }
         }
     }
-    let trimmed = value.trim().trim_matches('"').trim_matches('\'');
-    if !trimmed.is_empty() && !trimmed.contains('=') {
-        return Some(trimmed.to_string());
+    Ok(libs)
+}
+
+fn prepare_dependency(
+    project_dir: &Path,
+    name: &str,
+    value: &str,
+) -> Result<(Vec<PathBuf>, Vec<PathBuf>), String> {
+    let mut include_dirs = Vec::new();
+    let mut link_inputs = Vec::new();
+    let table = parse_inline_table(value);
+    let mut opts = table.clone().unwrap_or_default();
+    if table.is_none() {
+        let raw = unquote(value);
+        if raw.contains("://") || raw.ends_with(".git") || raw.starts_with("git@") {
+            opts.insert("git".into(), raw);
+        } else if !raw.is_empty() {
+            opts.insert("path".into(), raw);
+        }
     }
-    None
+    let dep_dir = if let Some(url) = opts.get("git") {
+        let dest = project_dir.join(".cyz").join("deps").join(name);
+        git_clone(url, &dest, &opts)?;
+        dest
+    } else if let Some(p) = opts.get("path").or_else(|| opts.get("cargo")) {
+        let p = PathBuf::from(p);
+        if p.is_absolute() { p } else { project_dir.join(p) }
+    } else {
+        return Err(messages::cli_dependency_invalid(name));
+    };
+    if !dep_dir.exists() {
+        return Err(messages::cli_failed_read(&dep_dir.display().to_string(), "path does not exist"));
+    }
+    if dep_dir.join("src").exists() {
+        include_dirs.push(dep_dir.join("src"));
+    } else {
+        include_dirs.push(dep_dir.clone());
+    }
+    if dep_dir.join("Cargo.toml").exists() {
+        link_inputs.extend(cargo_build_dep(&dep_dir)?);
+    }
+    Ok((include_dirs, link_inputs))
 }
 
 fn parse_manifest(path: &Path) -> Result<Manifest, String> {
@@ -455,6 +561,7 @@ fn parse_manifest(path: &Path) -> Result<Manifest, String> {
         .to_string();
     let mut entry: Option<String> = None;
     let mut deps: Vec<PathBuf> = Vec::new();
+    let mut link_inputs: Vec<PathBuf> = Vec::new();
     let mut section = String::new();
     for raw in text.lines() {
         let line = raw.split('#').next().unwrap_or("").trim();
@@ -473,33 +580,219 @@ fn parse_manifest(path: &Path) -> Result<Manifest, String> {
         match section.as_str() {
             "package" => {
                 if key == "name" {
-                    name = value.trim_matches('"').trim_matches('\'').to_string();
+                    name = unquote(value);
                 } else if key == "entry" {
-                    entry = Some(value.trim_matches('"').trim_matches('\'').to_string());
+                    entry = Some(unquote(value));
                 }
             }
             "dependencies" => {
-                let Some(dep) = extract_dependency_path(value) else {
-                    return Err(messages::cli_dependency_invalid(key));
-                };
-                let dep_path = {
-                    let p = PathBuf::from(&dep);
-                    if p.is_absolute() { p } else { dir.join(p) }
-                };
-                if !dep_path.exists() {
-                    return Err(messages::cli_failed_read(&dep_path.display().to_string(), "path does not exist"));
-                }
-                let include = if dep_path.join("src").exists() { dep_path.join("src") } else { dep_path };
-                deps.push(include);
+                let (includes, links) = prepare_dependency(&dir, key, value)?;
+                deps.extend(includes);
+                link_inputs.extend(links);
             }
             _ => {}
         }
     }
     let entry = entry.ok_or_else(messages::cli_manifest_no_entry)?;
-    Ok(Manifest { name, entry, deps, dir })
+    Ok(Manifest { name, entry, deps, link_inputs, dir })
+}
+
+fn dependency_command(command: &str, args: &[String]) -> ! {
+    let Some(manifest_path) = find_manifest() else {
+        eprintln!("{}", messages::cli_manifest_missing("cyz.toml"));
+        std::process::exit(1);
+    };
+    let dir = manifest_path.parent().unwrap_or(Path::new(".")).to_path_buf();
+    let mut text = match fs::read_to_string(&manifest_path) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("{}", messages::cli_failed_read(&manifest_path.display().to_string(), e));
+            std::process::exit(1);
+        }
+    };
+    if command == "fetch" || command == "update" {
+        if command == "update" {
+            let _ = fs::remove_dir_all(dir.join(".cyz").join("deps"));
+        }
+        match parse_manifest(&manifest_path) {
+            Ok(m) => {
+                println!("{}", messages::cli_check_ok(&format!("{} dependencies", m.deps.len())));
+                std::process::exit(0);
+            }
+            Err(e) => {
+                eprintln!("{}", e);
+                std::process::exit(1);
+            }
+        }
+    }
+    let mut name: Option<String> = None;
+    let mut git: Option<String> = None;
+    let mut path: Option<String> = None;
+    let mut cargo: Option<String> = None;
+    let mut branch: Option<String> = None;
+    let mut tag: Option<String> = None;
+    let mut rev: Option<String> = None;
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        let mut take = |opt: &str| -> String {
+            i += 1;
+            match args.get(i) {
+                Some(v) if !v.is_empty() => v.clone(),
+                _ => {
+                    eprintln!("{}", messages::cli_missing_arg(opt));
+                    std::process::exit(1);
+                }
+            }
+        };
+        match arg.as_str() {
+            "--git" => git = Some(take("--git")),
+            "--path" => path = Some(take("--path")),
+            "--cargo" => cargo = Some(take("--cargo")),
+            "--branch" => branch = Some(take("--branch")),
+            "--tag" => tag = Some(take("--tag")),
+            "--rev" => rev = Some(take("--rev")),
+            _ if arg.starts_with('-') => {
+                eprintln!("{}", messages::cli_unknown_option(arg));
+                std::process::exit(1);
+            }
+            _ => {
+                if name.is_some() {
+                    eprintln!("{}", messages::cli_add_usage());
+                    std::process::exit(1);
+                }
+                name = Some(arg.clone());
+            }
+        }
+        i += 1;
+    }
+    let Some(name) = name else {
+        eprintln!("{}", messages::cli_add_usage());
+        std::process::exit(1);
+    };
+    let line = if command == "remove" {
+        let mut out = String::new();
+        let mut skip = false;
+        for l in text.lines() {
+            if l.trim_start().starts_with(&format!("{} ", name)) || l.trim_start().starts_with(&format!("{}=", name)) {
+                skip = true;
+                continue;
+            }
+            if skip && !l.trim().is_empty() && !l.trim_start().starts_with(&format!("{} ", name)) {
+                skip = false;
+            }
+            if !skip {
+                out.push_str(l);
+                out.push('\n');
+            }
+        }
+        text = out;
+        fs::write(&manifest_path, &text).ok();
+        println!("{}", messages::cli_dependency_removed(&name));
+        std::process::exit(0);
+    } else if let Some(url) = git {
+        let mut opts = format!("git = \"{}\"", url);
+        if let Some(b) = branch { opts.push_str(&format!(", branch = \"{}\"", b)); }
+        if let Some(t) = tag { opts.push_str(&format!(", tag = \"{}\"", t)); }
+        if let Some(r) = rev { opts.push_str(&format!(", rev = \"{}\"", r)); }
+        format!("{} = {{ {} }}", name, opts)
+    } else if let Some(p) = path {
+        format!("{} = {{ path = \"{}\" }}", name, p)
+    } else if let Some(p) = cargo {
+        format!("{} = {{ cargo = \"{}\" }}", name, p)
+    } else if name.contains("://") || name.ends_with(".git") {
+        format!("dep = {{ git = \"{}\" }}", name)
+    } else {
+        eprintln!("{}", messages::cli_add_usage());
+        std::process::exit(1);
+    };
+    // Drop an existing declaration for this dependency.
+    let dep_name = line.split('=').next().unwrap_or("").trim().to_string();
+    let mut out = String::new();
+    let mut inserted = false;
+    let mut in_deps = false;
+    for l in text.lines() {
+        if l.trim_start().starts_with(&format!("{} ", dep_name)) || l.trim_start().starts_with(&format!("{}=", dep_name)) {
+            continue;
+        }
+        out.push_str(l);
+        out.push('\n');
+        if l.trim() == "[dependencies]" {
+            in_deps = true;
+            out.push_str(&line);
+            out.push('\n');
+            inserted = true;
+        }
+    }
+    if !in_deps {
+        out.push_str("\n[dependencies]\n");
+        out.push_str(&line);
+        out.push('\n');
+    }
+    let _ = inserted;
+    if let Err(e) = fs::write(&manifest_path, &out) {
+        eprintln!("{}", messages::cli_failed_write(&manifest_path.display().to_string(), e));
+        std::process::exit(1);
+    }
+    // Fetch and build immediately so errors surface early.
+    match prepare_dependency(&dir, &dep_name, line.split_once('=').map(|(_, v)| v.trim()).unwrap_or("")) {
+        Ok(_) => {}
+        Err(e) => {
+            eprintln!("{}", e);
+            std::process::exit(1);
+        }
+    }
+    println!("{}", messages::cli_dependency_added(&dep_name));
+    std::process::exit(0);
+}
+
+fn compute_project_hash(dir: &Path) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let mut files: Vec<PathBuf> = Vec::new();
+    fn walk(d: &Path, files: &mut Vec<PathBuf>) {
+        if let Ok(entries) = fs::read_dir(d) {
+            for e in entries.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    let n = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                    if n == ".git" || n == "target" || n == ".cyz" {
+                        continue;
+                    }
+                    walk(&p, files);
+                } else {
+                    files.push(p);
+                }
+            }
+        }
+    }
+    walk(dir, &mut files);
+    files.sort();
+    for p in files {
+        p.hash(&mut hasher);
+        if let Ok(b) = fs::read(&p) {
+            b.hash(&mut hasher);
+        }
+    }
+    hasher.finish()
 }
 
 fn project_command(command: &str, args: &[String]) -> ! {
+    if matches!(command, "add" | "remove" | "fetch" | "update") {
+        dependency_command(command, args);
+    }
+    if command == "lsp" {
+        run_lsp();
+        std::process::exit(0);
+    }
+    if command == "fmt" {
+        run_fmt(args);
+        std::process::exit(0);
+    }
+    if command == "lint" {
+        run_lint(args);
+        std::process::exit(0);
+    }
     let mut release = false;
     let mut debug = false;
     let mut emit_c = false;
@@ -610,6 +903,16 @@ fn project_command(command: &str, args: &[String]) -> ! {
     }
     let output_str = output.to_string_lossy().to_string();
 
+    let cache_dir = manifest.dir.join(".cyz").join("cache");
+    let cache_file = cache_dir.join("build.hash");
+    let current_hash = compute_project_hash(&manifest.dir);
+    let prev_hash = fs::read_to_string(&cache_file).ok();
+    let output_exists = std::path::Path::new(&output_str).exists();
+    if prev_hash.as_deref() == Some(&current_hash.to_string()) && output_exists {
+        println!("{}", messages::cli_build_up_to_date());
+        std::process::exit(0);
+    }
+
     let compile_args = CompileArgs {
         input: Some(entry_str.clone()),
         output: Some(output_str.clone()),
@@ -619,10 +922,13 @@ fn project_command(command: &str, args: &[String]) -> ! {
         shared: false,
         cc,
         include_dirs,
+        link_inputs: manifest.link_inputs.clone(),
         debug,
     };
     compile(compile_args);
 
+    let _ = fs::create_dir_all(&cache_dir);
+    let _ = fs::write(&cache_file, current_hash.to_string());
     if command == "run" {
         println!("{}", messages::cli_running(&output_str));
         let status = match Command::new(&output).status() {
@@ -635,4 +941,338 @@ fn project_command(command: &str, args: &[String]) -> ! {
         std::process::exit(status.code().unwrap_or(1));
     }
     std::process::exit(0);
+}
+
+fn run_fmt(args: &[String]) {
+    let path = args.first().cloned().unwrap_or_else(|| {
+        find_manifest()
+            .and_then(|p| parse_manifest(&p).ok())
+            .map(|m| {
+                let e = if Path::new(&m.entry).is_absolute() { m.entry } else { m.dir.join(m.entry).to_string_lossy().to_string() };
+                e
+            })
+            .unwrap_or_else(|| "main.cyz".to_string())
+    });
+    let source = match fs::read_to_string(&path) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("{}", messages::cli_failed_read(&path, e));
+            std::process::exit(1);
+        }
+    };
+    let tokens = match lexer::lex(&source) {
+        Ok(t) => t,
+        Err((msg, span)) => {
+            eprintln!("{}", diagnostics::render_error(&path, &source, span, &msg, None));
+            std::process::exit(1);
+        }
+    };
+    let mut out = String::new();
+    let mut indent: usize = 0;
+    for t in &tokens {
+        if t.kind == lexer::TokenKind::Eof {
+            break;
+        }
+        let text = &source[t.span.start..t.span.end];
+        if text == "}" {
+            if !out.ends_with('\n') {
+                out.push('\n');
+            }
+            indent = indent.saturating_sub(1);
+            out.push_str(&"  ".repeat(indent));
+        }
+        out.push_str(text);
+        if text == "{" {
+            out.push('\n');
+            indent += 1;
+            out.push_str(&"  ".repeat(indent));
+        } else if text == "}" {
+            out.push('\n');
+            out.push_str(&"  ".repeat(indent));
+        } else if text == ";" {
+            out.push('\n');
+            out.push_str(&"  ".repeat(indent));
+        } else {
+            out.push(' ');
+        }
+    }
+    if let Err(e) = fs::write(&path, &out) {
+        eprintln!("{}", messages::cli_failed_write(&path, e));
+        std::process::exit(1);
+    }
+    println!("{}", messages::cli_wrote(&path));
+}
+
+fn run_lint(args: &[String]) {
+    let path = args.first().cloned().unwrap_or_else(|| {
+        find_manifest()
+            .and_then(|p| parse_manifest(&p).ok())
+            .map(|m| {
+                if Path::new(&m.entry).is_absolute() { m.entry } else { m.dir.join(m.entry).to_string_lossy().to_string() }
+            })
+            .unwrap_or_else(|| "main.cyz".to_string())
+    });
+    let source = match fs::read_to_string(&path) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("{}", messages::cli_failed_read(&path, e));
+            std::process::exit(1);
+        }
+    };
+    let tokens = match lexer::lex(&source) {
+        Ok(t) => t,
+        Err((msg, span)) => {
+            eprintln!("{}", diagnostics::render_error(&path, &source, span, &msg, None));
+            std::process::exit(1);
+        }
+    };
+    let program = match parser::parse(&tokens) {
+        Ok(p) => p,
+        Err(e) => {
+            let span = tokens.last().map(|t| t.span);
+            eprintln!("{}", diagnostics::render_error(&path, &source, span, &e, None));
+            std::process::exit(1);
+        }
+    };
+    let include_dirs = Vec::new();
+    if let Err(e) = sema::analyze(&program, &path, &source, &include_dirs) {
+        eprintln!("{}", e);
+        std::process::exit(1);
+    }
+    println!("{}", messages::cli_lint_ok(&path));
+    std::process::exit(0);
+}
+
+// Minimal JSON-RPC LSP over stdio.
+fn run_lsp() {
+    use std::io::{BufRead, Read, Write};
+    let stdin = std::io::stdin();
+    let mut reader = stdin.lock();
+    let stdout = std::io::stdout();
+    let mut out = stdout.lock();
+    let mut buf = String::new();
+    loop {
+        // read headers
+        let mut content_length: Option<usize> = None;
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                return;
+            }
+            if line == "\r\n" || line == "\n" {
+                break;
+            }
+            if let Some(rest) = line.trim_end_matches(['\r', '\n']).split_once(':') {
+                if rest.0.trim().eq_ignore_ascii_case("content-length") {
+                    content_length = rest.1.trim().parse().ok();
+                }
+            }
+        }
+        let Some(len) = content_length else { continue; };
+        let mut body = vec![0u8; len];
+        if reader.read_exact(&mut body).is_err() {
+            return;
+        }
+        let msg = String::from_utf8_lossy(&body).to_string();
+        // Extract method (minimal)
+        let method = extract_json_string(&msg, "method");
+        let id = extract_json_raw(&msg, "id");
+        match method.as_deref() {
+            Some("initialize") => {
+                let resp = format!(
+                    "{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":{{\"capabilities\":{{\"textDocumentSync\":1}}}}}}",
+                    id.clone().unwrap_or_else(|| "null".into())
+                );
+                write_lsp(&mut out, &resp);
+            }
+            Some("initialized") => {}
+            Some("shutdown") => {
+                let resp = format!("{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":null}}", id.clone().unwrap_or_else(|| "null".into()));
+                write_lsp(&mut out, &resp);
+            }
+            Some("exit") => return,
+            Some("textDocument/didOpen") | Some("textDocument/didChange") => {
+                let uri = extract_json_string(&msg, "uri").unwrap_or_default();
+                let text = if method.as_deref() == Some("textDocument/didChange") {
+                    // last content change
+                    extract_last_change_text(&msg)
+                } else {
+                    extract_json_string(&msg, "text").unwrap_or_default()
+                };
+                publish_diagnostics(&mut out, &uri, &text);
+            }
+            _ => {
+                if let Some(id) = id {
+                    let resp = format!("{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":null}}", id);
+                    write_lsp(&mut out, &resp);
+                }
+            }
+        }
+    }
+}
+
+fn write_lsp<W: std::io::Write>(out: &mut W, body: &str) {
+    let _ = write!(out, "Content-Length: {}\r\n\r\n{}", body.len(), body);
+    let _ = out.flush();
+}
+
+fn extract_json_string(msg: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{}\"", key);
+    let idx = msg.find(&needle)?;
+    let rest = &msg[idx + needle.len()..];
+    let colon = rest.find(':')?;
+    let rest = rest[colon + 1..].trim_start();
+    if !rest.starts_with('"') {
+        return None;
+    }
+    let mut out = String::new();
+    let mut chars = rest[1..].chars();
+    while let Some(c) = chars.next() {
+        if c == '"' {
+            return Some(out);
+        }
+        if c == '\\' {
+            if let Some(next) = chars.next() {
+                match next {
+                    'n' => out.push('\n'),
+                    't' => out.push('\t'),
+                    'r' => out.push('\r'),
+                    '"' => out.push('"'),
+                    '\\' => out.push('\\'),
+                    _ => out.push(next),
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    None
+}
+
+fn extract_json_raw(msg: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{}\"", key);
+    let idx = msg.find(&needle)?;
+    let rest = &msg[idx + needle.len()..];
+    let colon = rest.find(':')?;
+    let rest = rest[colon + 1..].trim_start();
+    // read until comma or }
+    let mut end = 0;
+    for (i, c) in rest.char_indices() {
+        if c == ',' || c == '}' || c == ']' {
+            end = i;
+            break;
+        }
+        end = i + c.len_utf8();
+    }
+    Some(rest[..end].trim().to_string())
+}
+
+fn extract_last_change_text(msg: &str) -> String {
+    // find all "text":"..." and return last
+    let mut last = None;
+    let mut search = msg;
+    while let Some(idx) = search.find("\"text\"") {
+        let rest = &search[idx + 6..];
+        if let Some(colon) = rest.find(':') {
+            let r = rest[colon + 1..].trim_start();
+            if r.starts_with('"') {
+                // parse string
+                let mut out = String::new();
+                let mut chars = r[1..].chars();
+                let mut consumed = 0;
+                for c in r[1..].chars() {
+                    consumed += c.len_utf8();
+                    if c == '"' {
+                        break;
+                    }
+                }
+                // Use extract on slice
+                if let Some(s) = extract_json_string(&search[idx..], "text") {
+                    last = Some(s);
+                }
+            }
+        }
+        search = &search[idx + 6..];
+    }
+    last.unwrap_or_default()
+}
+
+fn publish_diagnostics<W: std::io::Write>(out: &mut W, uri: &str, text: &str) {
+    // Run sema
+    let tokens = match lexer::lex(text) {
+        Ok(t) => t,
+        Err((msg, span)) => {
+            let sp = span.unwrap_or_default();
+            let (line, col) = diagnostics::line_col(text, sp.start);
+            let diag = format!(
+                "{{\"range\":{{\"start\":{{\"line\":{},\"character\":{}}},\"end\":{{\"line\":{},\"character\":{}}}}},\"severity\":1,\"message\":\"{}\"}}",
+                line.saturating_sub(1),
+                col.saturating_sub(1),
+                line.saturating_sub(1),
+                col.saturating_sub(1) + 1,
+                json_escape(&msg)
+            );
+            let body = format!(
+                "{{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{{\"uri\":\"{}\",\"diagnostics\":[{}]}}}}",
+                json_escape(uri),
+                diag
+            );
+            write_lsp(out, &body);
+            return;
+        }
+    };
+    let program = match parser::parse(&tokens) {
+        Ok(p) => p,
+        Err(e) => {
+            let diag = format!(
+                "{{\"range\":{{\"start\":{{\"line\":0,\"character\":0}},\"end\":{{\"line\":0,\"character\":1}}}},\"severity\":1,\"message\":\"{}\"}}",
+                json_escape(&e)
+            );
+            let body = format!(
+                "{{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{{\"uri\":\"{}\",\"diagnostics\":[{}]}}}}",
+                json_escape(uri),
+                diag
+            );
+            write_lsp(out, &body);
+            return;
+        }
+    };
+    let include_dirs = Vec::new();
+    match sema::analyze(&program, uri, text, &include_dirs) {
+        Ok(()) => {
+            let body = format!(
+                "{{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{{\"uri\":\"{}\",\"diagnostics\":[]}}}}",
+                json_escape(uri)
+            );
+            write_lsp(out, &body);
+        }
+        Err(e) => {
+            let diag = format!(
+                "{{\"range\":{{\"start\":{{\"line\":0,\"character\":0}},\"end\":{{\"line\":0,\"character\":1}}}},\"severity\":1,\"message\":\"{}\"}}",
+                json_escape(&e)
+            );
+            let body = format!(
+                "{{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{{\"uri\":\"{}\",\"diagnostics\":[{}]}}}}",
+                json_escape(uri),
+                diag
+            );
+            write_lsp(out, &body);
+        }
+    }
+}
+
+fn json_escape(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            _ => out.push(c),
+        }
+    }
+    out
 }

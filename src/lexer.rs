@@ -16,6 +16,8 @@ pub enum TokenKind {
     Struct, Union, Enum, TypeKw, Trait, Impl, LiteralKw,
     Match, Default, While, Do, Switch, Case, Break, Continue,
     Try, Catch, Throw,
+    // future-language keywords
+    Fn, Dyn, Async, Await, Macro,
     // symbols
     LParen, RParen, LBrace, RBrace, LBracket, RBracket,
     Semi, Comma, Dot, Arrow, Colon, Question, FatArrow, Pipe, DotDot,
@@ -25,6 +27,11 @@ pub enum TokenKind {
     AndAnd, OrOr, Bang,
     Eof,
 }
+
+/// Sentinel characters used to keep escaped braces (`\{`, `\}`, `{{`, `}}`)
+/// distinct from interpolation braces until code generation.
+pub const ESC_LBRACE: char = '\u{1}';
+pub const ESC_RBRACE: char = '\u{2}';
 
 
 #[derive(Debug, Clone, PartialEq)]
@@ -71,7 +78,7 @@ pub fn lex(input: &str) -> Result<Vec<SpannedToken>, (String, Option<Span>)> {
                 if ch == '\\' && i + 1 < chars.len() {
                     i += 1;
                     let esc = match chars[i].1 {
-                        'n' => '\n', 't' => '\t', 'r' => '\r', '\\' => '\\', '"' => '"', '{' => '{', '}' => '}', '0' => '\0',
+                        'n' => '\n', 't' => '\t', 'r' => '\r', '\\' => '\\', '"' => '"', '{' => ESC_LBRACE, '}' => ESC_RBRACE, '0' => '\0',
                         other => other,
                     };
                     s.push(esc);
@@ -149,6 +156,8 @@ pub fn lex(input: &str) -> Result<Vec<SpannedToken>, (String, Option<Span>)> {
                 "while" => TokenKind::While, "do" => TokenKind::Do, "switch" => TokenKind::Switch,
                 "case" => TokenKind::Case, "break" => TokenKind::Break, "continue" => TokenKind::Continue,
                 "try" => TokenKind::Try, "catch" => TokenKind::Catch, "throw" => TokenKind::Throw,
+                "fn" => TokenKind::Fn, "dyn" => TokenKind::Dyn, "async" => TokenKind::Async,
+                "await" => TokenKind::Await, "macro" => TokenKind::Macro,
                 _ => TokenKind::Ident(s),
             };
             let end_b = byte_at(i);
