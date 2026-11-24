@@ -10,25 +10,6 @@
 - [ ] **Language server (LSP)** and editor integration.
 - [ ] **Formatter** (`cyz fmt`) and linter.
 
-## Borrowed from Lynxer (future work)
-
-- [ ] **Debugger** (`--debug` runtime) and source-level debugging.
-- [ ] **Macros** and file-scoped public macros.
-- [ ] **First-class functions and closures** with inferred generic parameters.
-- [ ] **Templates / classes** with inheritance (`extends`, `super`).
-- [ ] **Enums with payloads** and pattern matching on payloads.
-- [ ] **Tuples and lists** as first-class values.
-- [x] **importAs** — import a module under a custom alias (via `include X as alias`).
-- [ ] **Async I/O** and networking stdlib (TCP, HTTP, sockets).
-- [ ] **File system, process, and OS stdlib** modules (fileio, process, time done).
-- [ ] **JSON, CSV, regex, encoding, compress, crypto** stdlib modules (json, csv, regex, encoding done).
-- [ ] **SQLite and database** stdlib module.
-- [ ] **Graphics/game** stdlib (raylib-style) with handles.
-- [ ] **TUI** stdlib module.
-- [ ] **Benchmark harness** (`make bench`).
-- [ ] **AUR / packaging** (already PKGBUILD; publish).
-- [ ] **Authenticode signing** for Windows binaries/installers.
-
 ## Completed
 
 ### Baseline
@@ -132,3 +113,27 @@ intentionally not implemented:
 - [x] Optimization passes or an improved backend strategy.
 - [x] Richer debug information (DWARF mapping beyond `#line`).
 - [x] Package/module management and tooling for `.cyz` projects.
+
+## Borrowed from Lynxer (future work)
+
+- [ ] **Debugger** (`--debug` runtime) and source-level debugging.
+- [ ] **Macros** and file-scoped public macros.
+- [ ] **First-class functions and closures** with inferred generic parameters.
+- [ ] **Templates / classes** with inheritance (`extends`, `super`).
+- [ ] **Enums with payloads** and pattern matching on payloads.
+- [ ] **Tuples and lists** as first-class values.
+- [x] **importAs** — import a module under a custom alias (via `include X as alias`).
+- [ ] **Async I/O** and networking stdlib (TCP, HTTP, sockets).
+- [ ] **File system, process, and OS stdlib** modules (fileio, process, time done).
+- [ ] **JSON, CSV, regex, encoding, compress, crypto** stdlib modules (json, csv, regex, encoding done).
+- [ ] **SQLite and database** stdlib module.
+- [ ] **Graphics/game** stdlib (raylib-style) with handles.
+- [ ] **TUI** stdlib module.
+- [ ] **Benchmark harness** (`make bench`).
+- [ ] **AUR / packaging** (already PKGBUILD; publish).
+- [ ] **Authenticode signing** for Windows binaries/installers.
+
+## Not to implement (by request)
+
+- [ ] **REPL / interpreter mode**.
+- [ ] **Windows support** via MSYS2/MinGW and Win32 FFI.
