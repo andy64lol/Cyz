@@ -322,8 +322,6 @@ fn compile(a: CompileArgs) {
                 // Rust crate backends (directory with Cargo.toml)
                 if p.is_dir() && p.join("Cargo.toml").exists() {
                     let name = p.file_name().and_then(|x| x.to_str()).unwrap_or("");
-                    let so_name = format!("{}.so", name);
-                    let so = p.join("target").join("release").join(format!("libcyz_{}.so", name));
                     // try build
                     let _ = Command::new("cargo")
                         .args(["build", "--release"])
@@ -1088,12 +1086,11 @@ fn run_lint(args: &[String]) {
 
 // Minimal JSON-RPC LSP over stdio.
 fn run_lsp() {
-    use std::io::{BufRead, Read, Write};
+    use std::io::{BufRead, Read};
     let stdin = std::io::stdin();
     let mut reader = stdin.lock();
     let stdout = std::io::stdout();
     let mut out = stdout.lock();
-    let mut buf = String::new();
     loop {
         // read headers
         let mut content_length: Option<usize> = None;
@@ -1211,33 +1208,15 @@ fn extract_json_raw(msg: &str, key: &str) -> Option<String> {
 }
 
 fn extract_last_change_text(msg: &str) -> String {
-    // find all "text":"..." and return last
-    let mut last = None;
+    let mut last = String::new();
     let mut search = msg;
     while let Some(idx) = search.find("\"text\"") {
-        let rest = &search[idx + 6..];
-        if let Some(colon) = rest.find(':') {
-            let r = rest[colon + 1..].trim_start();
-            if r.starts_with('"') {
-                // parse string
-                let mut out = String::new();
-                let mut chars = r[1..].chars();
-                let mut consumed = 0;
-                for c in r[1..].chars() {
-                    consumed += c.len_utf8();
-                    if c == '"' {
-                        break;
-                    }
-                }
-                // Use extract on slice
-                if let Some(s) = extract_json_string(&search[idx..], "text") {
-                    last = Some(s);
-                }
-            }
+        if let Some(s) = extract_json_string(&search[idx..], "text") {
+            last = s;
         }
         search = &search[idx + 6..];
     }
-    last.unwrap_or_default()
+    last
 }
 
 fn publish_diagnostics<W: std::io::Write>(out: &mut W, uri: &str, text: &str) {

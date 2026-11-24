@@ -2062,7 +2062,6 @@ impl Codegen {
                     format!("(({}){})", self.cty(&resolved), self.emit_expr(inner)?)
                 }
             }
-            ExprKind::Super => "self".into(),
             ExprKind::Lambda(l) => {
                 let key = (l.span.start, l.span.end);
                 self.lambda_names.get(&key).cloned().unwrap_or_else(|| "cyz_lambda_missing".to_string())

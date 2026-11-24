@@ -385,7 +385,7 @@ impl Parser {
         Ok(Item::Macro(decl))
     }
 
-    fn expand_macro_expr(&mut self, name: &str, args: Vec<Expr>, span: Span) -> Result<Expr, String> {
+    fn expand_macro_expr(&mut self, name: &str, args: Vec<Expr>, _span: Span) -> Result<Expr, String> {
         let Some(m) = self.macros.get(name).cloned() else {
             return Err(crate::messages::parse_unknown_macro(name));
         };
