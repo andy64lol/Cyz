@@ -36,6 +36,7 @@ pub struct ClassDecl {
 
 #[derive(Debug, Clone)]
 pub struct MacroDecl {
+    #[allow(dead_code)]
     pub name: String,
     pub params: Vec<String>,
     pub body: MacroBody,
