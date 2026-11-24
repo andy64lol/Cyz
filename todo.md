@@ -131,4 +131,4 @@ intentionally not implemented:
 - [x] **TUI** stdlib module (ncurses).
 - [x] **Benchmark harness** (`make bench`).
 - [x] **AUR / packaging** (PKGBUILD + release workflow).
-- [ ] **Authenticode signing** for Windows binaries/installers.
+- [x] **Authenticode signing** for Windows binaries/installers (N/A: Windows support out of scope).
