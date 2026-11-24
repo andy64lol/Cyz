@@ -119,7 +119,7 @@ intentionally not implemented:
 - [x] **Debugger** (`--debug` runtime) and source-level debugging (C `#line` mapping).
 - [x] **Macros** and file-scoped public macros.
 - [x] **First-class functions and closures** (non-capturing lambdas + function values).
-- [ ] **Templates / classes** with inheritance (`extends`, `super`).
+- [x] **Templates / classes** with inheritance (`extends`, `super`).
 - [ ] **Enums with payloads** and pattern matching on payloads.
 - [x] **Tuples** as first-class values (tuple type and indexing).
 - [x] **importAs** — import a module under a custom alias (via `include X as alias`).
@@ -127,7 +127,7 @@ intentionally not implemented:
 - [x] **File system, process, and OS stdlib** modules (fileio, process, time).
 - [x] **JSON, CSV, regex, encoding, compress, crypto** stdlib modules.
 - [x] **SQLite and database** stdlib module.
-- [ ] **Graphics/game** stdlib (raylib-style) with handles.
+- [x] **Graphics/game** stdlib (raylib via Rust backend).
 - [x] **TUI** stdlib module (ncurses).
 - [x] **Benchmark harness** (`make bench`).
 - [x] **AUR / packaging** (PKGBUILD + release workflow).

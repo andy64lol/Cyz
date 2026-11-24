@@ -297,13 +297,14 @@ fn compile(a: CompileArgs) {
     if let Some(dir) = &stdlib_dir {
         if let Ok(entries) = std::fs::read_dir(dir) {
             for e in entries.flatten() {
-                let cpp = e.path();
-                if cpp.extension().and_then(|x| x.to_str()) == Some("cpp") {
-                    let so = cpp.with_extension("so");
+                let p = e.path();
+                // C++ backends
+                if p.extension().and_then(|x| x.to_str()) == Some("cpp") {
+                    let so = p.with_extension("so");
                     if !so.exists() {
                         let mut cmd = Command::new("c++");
                         cmd.args(["-shared", "-fPIC", "-O2", "-std=c++17"]);
-                        let stem = cpp.file_stem().and_then(|x| x.to_str()).unwrap_or("");
+                        let stem = p.file_stem().and_then(|x| x.to_str()).unwrap_or("");
                         match stem {
                             "compress" => { cmd.arg("-lz"); }
                             "crypto" => { cmd.arg("-lcrypto"); }
@@ -312,10 +313,43 @@ fn compile(a: CompileArgs) {
                             "tui" => { cmd.arg("-lncurses"); }
                             _ => {}
                         }
-                        let _ = cmd.arg(&cpp).arg("-o").arg(&so).status();
+                        let _ = cmd.arg(&p).arg("-o").arg(&so).status();
                     }
                     if so.exists() && !link_inputs.iter().any(|x| x == &so) {
                         link_inputs.push(so);
+                    }
+                }
+                // Rust crate backends (directory with Cargo.toml)
+                if p.is_dir() && p.join("Cargo.toml").exists() {
+                    let name = p.file_name().and_then(|x| x.to_str()).unwrap_or("");
+                    let so_name = format!("{}.so", name);
+                    let so = p.join("target").join("release").join(format!("libcyz_{}.so", name));
+                    // try build
+                    let _ = Command::new("cargo")
+                        .args(["build", "--release"])
+                        .current_dir(&p)
+                        .status();
+                    // find produced cdylib
+                    let release_dir = p.join("target").join("release");
+                    let mut found: Option<PathBuf> = None;
+                    if let Ok(es) = std::fs::read_dir(&release_dir) {
+                        for e in es.flatten() {
+                            let fp = e.path();
+                            let fnm = fp.file_name().and_then(|x| x.to_str()).unwrap_or("");
+                            if fnm.starts_with("lib") && fnm.ends_with(".so") {
+                                found = Some(fp);
+                                break;
+                            }
+                        }
+                    }
+                    if let Some(so_path) = found {
+                        let target_so = dir.join(format!("{}.so", name));
+                        let _ = std::fs::copy(&so_path, &target_so);
+                        if target_so.exists() && !link_inputs.iter().any(|x| x == &target_so) {
+                            link_inputs.push(target_so);
+                        } else if !link_inputs.iter().any(|x| x == &so_path) {
+                            link_inputs.push(so_path);
+                        }
                     }
                 }
             }

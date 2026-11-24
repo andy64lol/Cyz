@@ -166,6 +166,7 @@ pub struct Analyzer<'a> {
     aliases: HashMap<String, AliasDef>,
     traits: HashMap<String, TraitDef>,
     methods: Vec<MethodDef>,
+    class_bases: HashMap<String, String>,
     literals: HashMap<String, String>,
     literal_sigs: HashMap<String, FuncSig>,
     scopes: Vec<Scope>,
@@ -173,6 +174,7 @@ pub struct Analyzer<'a> {
     warnings: Vec<String>,
     current_ret: Option<Type>,
     current_self: Option<Type>,
+    current_base: Option<Type>,
     current_generics: Vec<String>,
     loop_depth: usize,
     switch_depth: usize,
@@ -202,6 +204,7 @@ impl<'a> Analyzer<'a> {
             aliases: HashMap::new(),
             traits: HashMap::new(),
             methods: Vec::new(),
+            class_bases: HashMap::new(),
             literals: HashMap::new(),
             literal_sigs: HashMap::new(),
             scopes: Vec::new(),
@@ -209,6 +212,7 @@ impl<'a> Analyzer<'a> {
             warnings: Vec::new(),
             current_ret: None,
             current_self: None,
+            current_base: None,
             current_generics: Vec::new(),
             loop_depth: 0,
             switch_depth: 0,
@@ -1126,6 +1130,63 @@ impl<'a> Analyzer<'a> {
         }
     }
 
+    fn register_classes(&mut self, program: &Program) {
+        for item in &program.items {
+            if let Item::Class(c) = item {
+                if self.aliases.contains_key(&c.name) || self.structs.contains_key(&c.name) || self.enums.contains_key(&c.name) {
+                    self.err(c.span, crate::messages::sema_duplicate_decl(&c.name));
+                    continue;
+                }
+                let mut fields = Vec::new();
+                if let Some(base) = &c.base {
+                    if let Some(bdef) = self.structs.get(base) {
+                        fields.extend(bdef.fields.clone());
+                    } else {
+                        self.err(c.span, crate::messages::sema_unknown_type(base));
+                    }
+                }
+                for f in &c.fields {
+                    fields.push((f.name.clone(), f.ty.clone(), f.span));
+                }
+                if let Some(base) = &c.base {
+                    self.class_bases.insert(c.name.clone(), base.clone());
+                }
+                self.structs.insert(c.name.clone(), StructDef {
+                    name: c.name.clone(),
+                    generics: Vec::new(),
+                    fields,
+                    is_union: false,
+                });
+            }
+        }
+        // register methods
+        for item in &program.items {
+            if let Item::Class(c) = item {
+                let owner = Type::Named(c.name.clone());
+                for m in &c.methods {
+                    if self.methods.iter().any(|d| d.name == m.name && types_exact_eq(&self.resolve_type(&d.owner), &owner)) {
+                        self.err(m.span, crate::messages::sema_duplicate_method(&m.name));
+                        continue;
+                    }
+                    let sig = FuncSig {
+                        ret: self.resolve_type(&m.ret_type),
+                        params: m.params.iter().map(|p| self.resolve_type(&p.0)).collect(),
+                        span: m.span,
+                        generics: Vec::new(),
+                        is_variadic: false,
+                    };
+                    self.methods.push(MethodDef {
+                        owner: owner.clone(),
+                        generics: Vec::new(),
+                        name: m.name.clone(),
+                        sig,
+                        func: m.clone(),
+                    });
+                }
+            }
+        }
+    }
+
     fn register_externs(&mut self, program: &Program) {
         for item in &program.items {
             if let Item::Extern(e) = item {
@@ -1354,7 +1415,13 @@ impl<'a> Analyzer<'a> {
     fn analyze_function(&mut self, f: &Function, self_ty: Option<Type>, generics: &[String]) {
         let prev_ret = self.current_ret.clone();
         let prev_self = self.current_self.clone();
+        let prev_base = self.current_base.clone();
         let prev_generics = std::mem::replace(&mut self.current_generics, generics.to_vec());
+        if let Some(Type::Named(name)) = &self_ty {
+            if let Some(base) = self.class_bases.get(name) {
+                self.current_base = Some(Type::Named(base.clone()));
+            }
+        }
         let prev_flow = std::mem::replace(&mut self.flow, Flow::new());
         self.current_ret = Some(self.resolve_type(&f.ret_type));
         self.current_self = self_ty.clone();
@@ -1378,6 +1445,7 @@ impl<'a> Analyzer<'a> {
         }
         self.current_ret = prev_ret;
         self.current_self = prev_self;
+        self.current_base = prev_base;
         self.current_generics = prev_generics;
         self.flow = prev_flow;
     }
@@ -2027,6 +2095,9 @@ impl<'a> Analyzer<'a> {
 impl<'a> Analyzer<'a> {
     fn check_expr(&mut self, e: &Expr) {
         match &e.kind {
+            ExprKind::Super => {
+                // type resolved in infer; nothing to check
+            }
             ExprKind::Ident(name) => {
                 if self.funcs.contains_key(name) || self.generic_funcs.contains_key(name) {
                     return;
@@ -2245,6 +2316,9 @@ impl<'a> Analyzer<'a> {
     fn check_assign(&mut self, lhs: &Expr, rhs: &Expr, span: Span) {
         let rhs_ty = self.infer_expr_type(rhs);
         match &lhs.kind {
+            ExprKind::Super => {
+                // type resolved in infer; nothing to check
+            }
             ExprKind::Ident(name) => {
                 if self.globals.contains_key(name) && self.find_symbol_in_current_scope(name).is_none() {
                     let sym = self.globals.get(name).unwrap().clone();
@@ -2657,6 +2731,9 @@ impl<'a> Analyzer<'a> {
 
     fn check_mutable_lvalue(&mut self, obj: &Expr, method: &str, span: Span) {
         match &obj.kind {
+            ExprKind::Super => {
+                // type resolved in infer; nothing to check
+            }
             ExprKind::Ident(name) => {
                 if let Some(sym) = self.find_symbol_in_current_scope(name) {
                     if sym.is_const {
@@ -2745,6 +2822,7 @@ impl<'a> Analyzer<'a> {
             ExprKind::Bool(_) => Some(Type::Bool),
             ExprKind::Str(_) | ExprKind::InterpolatedString(_) => Some(Type::String),
             ExprKind::Char(_) => Some(Type::Char),
+            ExprKind::Super => self.current_base.clone(),
             ExprKind::Ident(name) => self.lookup_var(name, e.span).map(|s| match &s.ty {
                 Type::Ref(inner) | Type::Ptr(inner) => (**inner).clone(),
                 other => other.clone(),
@@ -2902,6 +2980,7 @@ pub fn analyze(program: &Program, filename: &str, source: &str, include_dirs: &[
     let mut a = Analyzer::new(filename, source, base_dir.clone(), include_dirs.to_vec());
     a.load_includes(program, &base_dir);
     a.register_types(program);
+    a.register_classes(program);
     a.register_externs(program);
     a.register_traits(program);
     a.register_impls(program);
@@ -2930,6 +3009,12 @@ pub fn analyze(program: &Program, filename: &str, source: &str, include_dirs: &[
                     a.analyze_function(m, Some(owner.clone()), &[im.generics.clone(), m.generics.clone()].concat());
                 }
             }
+            Item::Class(c) => {
+                let owner = a.resolve_type(&Type::Named(c.name.clone()));
+                for m in &c.methods {
+                    a.analyze_function(m, Some(owner.clone()), &[]);
+                }
+            }
             Item::Include(_, _) | Item::ImportAs(_, _, _) | Item::Export(_, _) | Item::Extern(_) | Item::Struct(_) | Item::Union(_)
             | Item::Enum(_) | Item::TypeAlias(_) | Item::Trait(_) | Item::Literal(_) | Item::Macro(_) => {}
         }
@@ -2951,6 +3036,7 @@ pub fn analyze(program: &Program, filename: &str, source: &str, include_dirs: &[
             Item::Impl(i) => i.span,
             Item::Literal(l) => l.span,
             Item::Macro(m) => m.span,
+            Item::Class(c) => c.span,
         })
         .unwrap_or(Span::default());
     a.pop_scope(top_end);

@@ -110,6 +110,8 @@ struct Codegen {
     tuple_types: Vec<Type>,
     traits: HashMap<String, TraitDecl>,
     dyn_impls: Vec<(String, Type)>,
+    class_bases: HashMap<String, String>,
+    current_base: Option<Type>,
 }
 
 impl Codegen {
@@ -161,6 +163,8 @@ impl Codegen {
             tuple_types: Vec::new(),
             traits: HashMap::new(),
             dyn_impls: Vec::new(),
+            class_bases: HashMap::new(),
+            current_base: None,
         }
     }
 
@@ -360,6 +364,7 @@ impl Codegen {
 
     fn collect_types_in_expr(&mut self, e: &Expr) {
         match &e.kind {
+            ExprKind::Super => {}
             ExprKind::Lambda(l) => {
                 for (ty, _, _) in &l.params { self.register_type(ty); }
                 self.register_type(&l.ret);
@@ -661,6 +666,29 @@ impl Codegen {
                 Item::Struct(s) => self.register_struct(s, false),
                 Item::Union(s) => self.register_struct(s, true),
                 Item::Enum(e) => self.register_enum(e),
+                Item::Class(c) => {
+                    if let Some(base) = &c.base {
+                        self.class_bases.insert(c.name.clone(), base.clone());
+                    }
+                    // register as struct with inherited fields
+                    if self.struct_defs.contains_key(&c.name) { /* skip */ } else {
+                        let mut fields = Vec::new();
+                        if let Some(base) = &c.base {
+                            // base fields from already registered struct
+                            if let Some(bdef) = self.struct_defs.get(base) {
+                                // bdef is StructDecl; need fields. Use inst? Instead read struct_defs? struct_defs is StructDecl with fields Vec<Field>.
+                                for f in &bdef.fields {
+                                    fields.push(f.clone());
+                                }
+                            }
+                        }
+                        for f in &c.fields {
+                            fields.push(f.clone());
+                        }
+                        let decl = StructDecl { name: c.name.clone(), generics: Vec::new(), fields, span: c.span };
+                        self.register_struct(&decl, false);
+                    }
+                }
                 Item::TypeAlias(a) => self.register_alias(a),
                 Item::Trait(t) => { self.traits.insert(t.name.clone(), t.clone()); }
                 Item::Literal(l) => {
@@ -675,6 +703,19 @@ impl Codegen {
                     self.dyn_impls.push((tr.clone(), im.ty.clone()));
                 }
                 self.register_impl(im);
+            }
+        }
+        for item in &program.items {
+            if let Item::Class(c) = item {
+                let owner_ty = Type::Named(c.name.clone());
+                let im = ImplDecl {
+                    generics: Vec::new(),
+                    trait_name: None,
+                    ty: owner_ty,
+                    methods: c.methods.clone(),
+                    span: c.span,
+                };
+                self.register_impl(&im);
             }
         }
         for item in &program.items {
@@ -1554,6 +1595,16 @@ impl Codegen {
     fn emit_function(&mut self, f: &Function, c_name: &str, origin: Option<&(String, String)>, env: &HashMap<String, Type>) -> Result<String, String> {
         let saved_env = std::mem::replace(&mut self.current_env, env.clone());
         let saved_origin = self.current_origin.clone();
+        let saved_base = self.current_base.clone();
+        if let Some(first) = f.params.first() {
+            if first.1 == "self" {
+                if let Type::Named(name) = &first.0 {
+                    if let Some(base) = self.class_bases.get(name) {
+                        self.current_base = Some(Type::Named(base.clone()));
+                    }
+                }
+            }
+        }
         let mut s = String::new();
         let orig = origin.cloned().or_else(|| f.origin.clone());
         if self.debug {
@@ -1584,6 +1635,7 @@ impl Codegen {
         s.push_str("}\n");
         self.current_env = saved_env;
         self.current_origin = saved_origin;
+        self.current_base = saved_base;
         Ok(s)
     }
 
@@ -1956,6 +2008,7 @@ impl Codegen {
                 Some(Type::Ref(_)) | Some(Type::Ptr(_)) => format!("(*{})", name),
                 _ => name.clone(),
             },
+            ExprKind::Super => "self".into(),
             ExprKind::Array(elems) => {
                 let parts: Result<Vec<_>, _> = elems.iter().map(|e| self.emit_expr(e)).collect();
                 let elem_ty = elems
@@ -2009,6 +2062,7 @@ impl Codegen {
                     format!("(({}){})", self.cty(&resolved), self.emit_expr(inner)?)
                 }
             }
+            ExprKind::Super => "self".into(),
             ExprKind::Lambda(l) => {
                 let key = (l.span.start, l.span.end);
                 self.lambda_names.get(&key).cloned().unwrap_or_else(|| "cyz_lambda_missing".to_string())
@@ -2313,7 +2367,12 @@ impl Codegen {
                 if self.is_struct_like(&ot) || self.is_enum(&ot) {
                     if let Some(c_name) = self.method_c_name(&ot, method)? {
                         let params = self.func_params.get(&c_name).cloned();
-                        let mut all = vec![self.emit_expr(obj)?];
+                        let obj_s = if matches!(obj.kind, ExprKind::Super) {
+                            format!("(*( {} *)(&self))", self.cty(&ot))
+                        } else {
+                            self.emit_expr(obj)?
+                        };
+                        let mut all = vec![obj_s];
                         all.extend(self.emit_args(args, params.as_ref().map(|p| p[1..].to_vec()).as_ref())?);
                         return Ok(format!("{}({})", c_name, all.join(", ")));
                     }
@@ -2685,6 +2744,7 @@ impl Codegen {
             ExprKind::Bool(_) => Some(Type::Bool),
             ExprKind::Str(_) | ExprKind::InterpolatedString(_) => Some(Type::String),
             ExprKind::Char(_) => Some(Type::Char),
+            ExprKind::Super => self.current_base.clone(),
             ExprKind::Ident(name) => self.lookup(name).map(|t| match t {
                 Type::Ref(inner) | Type::Ptr(inner) => *inner,
                 other => other,

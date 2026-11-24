@@ -1,0 +1,7 @@
+/run/media/andy/0123-4567/proyectos/Cyz/stdlib/raylib/target/release/build/raylib-sys-6c60429a8c357b61/out/lib/libraylib.a
+/run/media/andy/0123-4567/proyectos/Cyz/stdlib/raylib/target/release/build/raylib-sys-6c60429a8c357b61/out/include/raylib.h
+/run/media/andy/0123-4567/proyectos/Cyz/stdlib/raylib/target/release/build/raylib-sys-6c60429a8c357b61/out/include/rlgl.h
+/run/media/andy/0123-4567/proyectos/Cyz/stdlib/raylib/target/release/build/raylib-sys-6c60429a8c357b61/out/include/raymath.h
+/run/media/andy/0123-4567/proyectos/Cyz/stdlib/raylib/target/release/build/raylib-sys-6c60429a8c357b61/out/lib/pkgconfig/raylib.pc
+/run/media/andy/0123-4567/proyectos/Cyz/stdlib/raylib/target/release/build/raylib-sys-6c60429a8c357b61/out/lib/cmake/raylib/raylib-config-version.cmake
+/run/media/andy/0123-4567/proyectos/Cyz/stdlib/raylib/target/release/build/raylib-sys-6c60429a8c357b61/out/lib/cmake/raylib/raylib-config.cmake

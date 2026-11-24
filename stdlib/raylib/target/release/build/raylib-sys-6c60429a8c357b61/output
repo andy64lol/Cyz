@@ -1,0 +1,173 @@
+cargo:rerun-if-changed=build.rs
+cargo:rerun-if-changed=./binding/binding.h
+CMAKE_TOOLCHAIN_FILE_x86_64-unknown-linux-gnu = None
+CMAKE_TOOLCHAIN_FILE_x86_64_unknown_linux_gnu = None
+HOST_CMAKE_TOOLCHAIN_FILE = None
+CMAKE_TOOLCHAIN_FILE = None
+CMAKE_GENERATOR_x86_64-unknown-linux-gnu = None
+CMAKE_GENERATOR_x86_64_unknown_linux_gnu = None
+HOST_CMAKE_GENERATOR = None
+CMAKE_GENERATOR = None
+CMAKE_PREFIX_PATH_x86_64-unknown-linux-gnu = None
+CMAKE_PREFIX_PATH_x86_64_unknown_linux_gnu = None
+HOST_CMAKE_PREFIX_PATH = None
+CMAKE_PREFIX_PATH = None
+CMAKE_x86_64-unknown-linux-gnu = None
+CMAKE_x86_64_unknown_linux_gnu = None
+HOST_CMAKE = None
+CMAKE = None
+-- The C compiler identification is GNU 16.2.1
+-- The CXX compiler identification is GNU 16.2.1
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/cc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Performing Test COMPILER_HAS_THOSE_TOGGLES
+-- Performing Test COMPILER_HAS_THOSE_TOGGLES - Success
+-- Testing if -Werror=pointer-arith can be used -- compiles
+-- Testing if -Werror=implicit-function-declaration can be used -- compiles
+-- Testing if -fno-strict-aliasing can be used -- compiles
+-- Using raylib's GLFW
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE
+-- Including X11 support
+-- Found X11: /usr/include
+-- Looking for XOpenDisplay in /usr/lib/libX11.so;/usr/lib/libXext.so
+-- Looking for XOpenDisplay in /usr/lib/libX11.so;/usr/lib/libXext.so - found
+-- Looking for gethostbyname
+-- Looking for gethostbyname - found
+-- Looking for connect
+-- Looking for connect - found
+-- Looking for remove
+-- Looking for remove - found
+-- Looking for shmat
+-- Looking for shmat - found
+-- Looking for IceConnectionNumber in ICE
+-- Looking for IceConnectionNumber in ICE - found
+-- Audio Backend: miniaudio
+-- Building raylib static library
+-- Generated build type: Release
+-- Compiling with the flags:
+--   PLATFORM=PLATFORM_DESKTOP
+--   GRAPHICS=GRAPHICS_API_OPENGL_33
+-- Configuring done (9.5s)
+-- Generating done (0.1s)
+-- Build files have been written to: /run/media/andy/0123-4567/proyectos/Cyz/stdlib/raylib/target/release/build/raylib-sys-6c60429a8c357b61/out/build
+[  3%] Building C object raylib/external/glfw/src/CMakeFiles/glfw.dir/init.c.o
+[  6%] Building C object raylib/external/glfw/src/CMakeFiles/glfw.dir/context.c.o
+[  9%] Building C object raylib/external/glfw/src/CMakeFiles/glfw.dir/input.c.o
+[ 12%] Building C object raylib/external/glfw/src/CMakeFiles/glfw.dir/monitor.c.o
+[ 16%] Building C object raylib/external/glfw/src/CMakeFiles/glfw.dir/platform.c.o
+[ 19%] Building C object raylib/external/glfw/src/CMakeFiles/glfw.dir/vulkan.c.o
+[ 22%] Building C object raylib/external/glfw/src/CMakeFiles/glfw.dir/window.c.o
+[ 25%] Building C object raylib/external/glfw/src/CMakeFiles/glfw.dir/egl_context.c.o
+[ 29%] Building C object raylib/external/glfw/src/CMakeFiles/glfw.dir/osmesa_context.c.o
+[ 32%] Building C object raylib/external/glfw/src/CMakeFiles/glfw.dir/null_init.c.o
+[ 35%] Building C object raylib/external/glfw/src/CMakeFiles/glfw.dir/null_monitor.c.o
+[ 38%] Building C object raylib/external/glfw/src/CMakeFiles/glfw.dir/null_window.c.o
+[ 41%] Building C object raylib/external/glfw/src/CMakeFiles/glfw.dir/null_joystick.c.o
+[ 45%] Building C object raylib/external/glfw/src/CMakeFiles/glfw.dir/posix_module.c.o
+[ 48%] Building C object raylib/external/glfw/src/CMakeFiles/glfw.dir/posix_time.c.o
+[ 51%] Building C object raylib/external/glfw/src/CMakeFiles/glfw.dir/posix_thread.c.o
+[ 54%] Building C object raylib/external/glfw/src/CMakeFiles/glfw.dir/x11_init.c.o
+[ 58%] Building C object raylib/external/glfw/src/CMakeFiles/glfw.dir/x11_monitor.c.o
+[ 61%] Building C object raylib/external/glfw/src/CMakeFiles/glfw.dir/x11_window.c.o
+[ 64%] Building C object raylib/external/glfw/src/CMakeFiles/glfw.dir/xkb_unicode.c.o
+[ 67%] Building C object raylib/external/glfw/src/CMakeFiles/glfw.dir/glx_context.c.o
+[ 70%] Building C object raylib/external/glfw/src/CMakeFiles/glfw.dir/linux_joystick.c.o
+[ 74%] Building C object raylib/external/glfw/src/CMakeFiles/glfw.dir/posix_poll.c.o
+[ 74%] Built target glfw
+[ 77%] Building C object raylib/CMakeFiles/raylib.dir/raudio.c.o
+[ 80%] Building C object raylib/CMakeFiles/raylib.dir/rcore.c.o
+[ 83%] Building C object raylib/CMakeFiles/raylib.dir/rmodels.c.o
+[ 87%] Building C object raylib/CMakeFiles/raylib.dir/rshapes.c.o
+[ 90%] Building C object raylib/CMakeFiles/raylib.dir/rtext.c.o
+[ 93%] Building C object raylib/CMakeFiles/raylib.dir/rtextures.c.o
+[ 96%] Building C object raylib/CMakeFiles/raylib.dir/utils.c.o
+[100%] Linking C static library libraylib.a
+[100%] Built target raylib
+Install the project...
+-- Install configuration: "Release"
+-- Installing: /run/media/andy/0123-4567/proyectos/Cyz/stdlib/raylib/target/release/build/raylib-sys-6c60429a8c357b61/out/lib/libraylib.a
+-- Installing: /run/media/andy/0123-4567/proyectos/Cyz/stdlib/raylib/target/release/build/raylib-sys-6c60429a8c357b61/out/include/raylib.h
+-- Installing: /run/media/andy/0123-4567/proyectos/Cyz/stdlib/raylib/target/release/build/raylib-sys-6c60429a8c357b61/out/include/rlgl.h
+-- Installing: /run/media/andy/0123-4567/proyectos/Cyz/stdlib/raylib/target/release/build/raylib-sys-6c60429a8c357b61/out/include/raymath.h
+-- Installing: /run/media/andy/0123-4567/proyectos/Cyz/stdlib/raylib/target/release/build/raylib-sys-6c60429a8c357b61/out/lib/pkgconfig/raylib.pc
+-- Installing: /run/media/andy/0123-4567/proyectos/Cyz/stdlib/raylib/target/release/build/raylib-sys-6c60429a8c357b61/out/lib/cmake/raylib/raylib-config-version.cmake
+-- Installing: /run/media/andy/0123-4567/proyectos/Cyz/stdlib/raylib/target/release/build/raylib-sys-6c60429a8c357b61/out/lib/cmake/raylib/raylib-config.cmake
+cargo:root=/run/media/andy/0123-4567/proyectos/Cyz/stdlib/raylib/target/release/build/raylib-sys-6c60429a8c357b61/out
+cargo:rustc-link-search=native=/run/media/andy/0123-4567/proyectos/Cyz/stdlib/raylib/target/release/build/raylib-sys-6c60429a8c357b61/out/lib
+cargo:rustc-link-search=/usr/local/lib
+cargo:rustc-link-lib=X11
+cargo:rustc-link-lib=static=raylib
+cargo:rerun-if-env-changed=CC_FORCE_DISABLE
+CC_FORCE_DISABLE = None
+cargo:rerun-if-env-changed=CC_x86_64-unknown-linux-gnu
+CC_x86_64-unknown-linux-gnu = None
+cargo:rerun-if-env-changed=CC_x86_64_unknown_linux_gnu
+CC_x86_64_unknown_linux_gnu = None
+cargo:rerun-if-env-changed=HOST_CC
+HOST_CC = None
+cargo:rerun-if-env-changed=CC
+CC = None
+cargo:rerun-if-env-changed=CC_ENABLE_DEBUG_OUTPUT
+cargo:rerun-if-env-changed=CPATH
+cargo:rerun-if-env-changed=C_INCLUDE_PATH
+cargo:rerun-if-env-changed=CPLUS_INCLUDE_PATH
+cargo:rerun-if-env-changed=OBJC_INCLUDE_PATH
+cargo:rerun-if-env-changed=OBJCPLUS_INCLUDE_PATH
+cargo:rerun-if-env-changed=COMPILER_PATH
+cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH
+cargo:rerun-if-env-changed=GCC_EXEC_PREFIX
+cargo:rerun-if-env-changed=CRATE_CC_NO_DEFAULTS
+CRATE_CC_NO_DEFAULTS = None
+cargo:rerun-if-env-changed=CFLAGS
+CFLAGS = None
+cargo:rerun-if-env-changed=HOST_CFLAGS
+HOST_CFLAGS = None
+cargo:rerun-if-env-changed=CFLAGS_x86_64_unknown_linux_gnu
+CFLAGS_x86_64_unknown_linux_gnu = None
+cargo:rerun-if-env-changed=CFLAGS_x86_64-unknown-linux-gnu
+CFLAGS_x86_64-unknown-linux-gnu = None
+CC_FORCE_DISABLE = None
+cargo:rerun-if-env-changed=AR_x86_64-unknown-linux-gnu
+AR_x86_64-unknown-linux-gnu = None
+cargo:rerun-if-env-changed=AR_x86_64_unknown_linux_gnu
+AR_x86_64_unknown_linux_gnu = None
+cargo:rerun-if-env-changed=HOST_AR
+HOST_AR = None
+cargo:rerun-if-env-changed=AR
+AR = None
+cargo:rerun-if-env-changed=ARFLAGS
+ARFLAGS = None
+cargo:rerun-if-env-changed=HOST_ARFLAGS
+HOST_ARFLAGS = None
+cargo:rerun-if-env-changed=ARFLAGS_x86_64_unknown_linux_gnu
+ARFLAGS_x86_64_unknown_linux_gnu = None
+cargo:rerun-if-env-changed=ARFLAGS_x86_64-unknown-linux-gnu
+ARFLAGS_x86_64-unknown-linux-gnu = None
+AR_x86_64-unknown-linux-gnu = None
+AR_x86_64_unknown_linux_gnu = None
+HOST_AR = None
+AR = None
+ARFLAGS = None
+HOST_ARFLAGS = None
+ARFLAGS_x86_64_unknown_linux_gnu = None
+ARFLAGS_x86_64-unknown-linux-gnu = None
+AR_x86_64-unknown-linux-gnu = None
+AR_x86_64_unknown_linux_gnu = None
+HOST_AR = None
+AR = None
+ARFLAGS = None
+HOST_ARFLAGS = None
+ARFLAGS_x86_64_unknown_linux_gnu = None
+ARFLAGS_x86_64-unknown-linux-gnu = None
+cargo:rustc-link-lib=static=rgui
+cargo:rustc-link-search=native=/run/media/andy/0123-4567/proyectos/Cyz/stdlib/raylib/target/release/build/raylib-sys-6c60429a8c357b61/out

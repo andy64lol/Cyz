@@ -1,0 +1,20 @@
+// Cyz standard library: raylib (graphics) - Rust backend
+extern "C" {
+    void cyz_raylib_init_window(int32 w, int32 h, string title);
+}
+extern "C" {
+    void cyz_raylib_close_window();
+}
+extern "C" {
+    int32 cyz_raylib_window_should_close();
+}
+
+include raylib.so;
+
+void init_window(int32 w, int32 h, string title) { cyz_raylib_init_window(w, h, title); }
+void close_window() { cyz_raylib_close_window(); }
+int32 window_should_close() { return cyz_raylib_window_should_close(); }
+
+export init_window;
+export close_window;
+export window_should_close;

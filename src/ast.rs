@@ -22,6 +22,16 @@ pub enum Item {
     Impl(ImplDecl),
     Literal(LiteralDecl),
     Macro(MacroDecl),
+    Class(ClassDecl),
+}
+
+#[derive(Debug, Clone)]
+pub struct ClassDecl {
+    pub name: String,
+    pub base: Option<String>,
+    pub fields: Vec<Field>,
+    pub methods: Vec<Function>,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone)]
@@ -276,6 +286,8 @@ pub enum ExprKind {
     Lambda(Box<LambdaExpr>),
     /// `await task` yields the task's result.
     Await(Box<Expr>),
+    /// `super` reference in a method.
+    Super,
     /// Tuple literal `(a, b, ...)`.
     Tuple(Vec<Expr>),
     /// Tuple field access `t.N`.

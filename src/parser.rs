@@ -47,6 +47,7 @@ impl Parser {
             TokenKind::Extern => self.parse_extern(),
             TokenKind::Struct => self.parse_struct(false),
             TokenKind::Union => self.parse_struct(true),
+            TokenKind::Class => self.parse_class(),
             TokenKind::Enum => self.parse_enum(),
             TokenKind::TypeKw => self.parse_type_alias(),
             TokenKind::Trait => self.parse_trait(),
@@ -154,6 +155,65 @@ impl Parser {
             }
         }
         out
+    }
+
+    fn parse_class(&mut self) -> Result<Item, String> {
+        let start = self.bump().span;
+        let (name, _) = self.eat_ident()?;
+        let base = if matches!(self.peek_kind(), TokenKind::Extends) {
+            self.bump();
+            let (b, _) = self.eat_ident()?;
+            Some(b)
+        } else {
+            None
+        };
+        self.expect(&TokenKind::LBrace)?;
+        let mut fields = Vec::new();
+        let mut methods = Vec::new();
+        while !matches!(self.peek_kind(), TokenKind::RBrace | TokenKind::Eof) {
+            // Try method: type ident (
+            let save = self.pos;
+            if let Ok(ty) = self.parse_type() {
+                if let TokenKind::Ident(mname) = self.peek_kind().clone() {
+                    let mspan = self.peek().span;
+                    self.bump();
+                    if matches!(self.peek_kind(), TokenKind::LParen) {
+                        self.expect(&TokenKind::LParen)?;
+                        let mut params = Vec::new();
+                        if !matches!(self.peek_kind(), TokenKind::RParen) {
+                            loop {
+                                let pty = self.parse_type()?;
+                                let (pname, pspan) = self.eat_ident()?;
+                                params.push((pty, pname, pspan));
+                                if matches!(self.peek_kind(), TokenKind::Comma) { self.bump(); } else { break; }
+                            }
+                        }
+                        self.expect(&TokenKind::RParen)?;
+                        let body = self.parse_block()?;
+                        let end = body.last().map(|s| s.span()).unwrap_or(mspan);
+                        methods.push(Function {
+                            generics: Vec::new(),
+                            ret_type: ty,
+                            name: mname,
+                            params,
+                            body,
+                            span: mspan.merge(end),
+                            origin: None,
+                            is_async: false,
+                        });
+                        continue;
+                    }
+                }
+            }
+            self.pos = save;
+            // field
+            let ty = self.parse_type()?;
+            let (fname, fspan) = self.eat_ident()?;
+            fields.push(Field { ty, name: fname, span: fspan });
+            if !self.eat_if(TokenKind::Semi) { self.eat_if(TokenKind::Comma); }
+        }
+        let end = self.expect(&TokenKind::RBrace)?.span;
+        Ok(Item::Class(ClassDecl { name, base, fields, methods, span: start.merge(end) }))
     }
 
     fn parse_struct(&mut self, is_union: bool) -> Result<Item, String> {
@@ -1150,6 +1210,10 @@ impl Parser {
                 let sp = start.merge(inner.span);
                 Ok(Expr::new(ExprKind::Await(Box::new(inner)), sp))
             }
+            TokenKind::Super => {
+                let t = self.bump();
+                Ok(Expr::new(ExprKind::Super, t.span))
+            }
             TokenKind::Fn => {
                 let start = self.bump().span;
                 self.expect(&TokenKind::LParen)?;
@@ -1293,6 +1357,7 @@ fn subst_expr(e: &Expr, map: &HashMap<String, Expr>) -> Expr {
         ExprKind::Await(inner) => ExprKind::Await(Box::new(subst_expr(inner, map))),
         ExprKind::Tuple(items) => ExprKind::Tuple(items.iter().map(|i| subst_expr(i, map)).collect()),
         ExprKind::TupleIndex(a, i) => ExprKind::TupleIndex(Box::new(subst_expr(a, map)), *i),
+        ExprKind::Super => ExprKind::Super,
     };
     Expr::new(kind, e.span)
 }

@@ -17,7 +17,7 @@ pub enum TokenKind {
     Match, Default, While, Do, Switch, Case, Break, Continue,
     Try, Catch, Throw,
     // future-language keywords
-    Fn, Dyn, Async, Await, Macro,
+    Fn, Dyn, Async, Await, Macro, Class, Extends, Super,
     // symbols
     LParen, RParen, LBrace, RBrace, LBracket, RBracket,
     Semi, Comma, Dot, Arrow, Colon, Question, FatArrow, Pipe, DotDot,
@@ -156,6 +156,7 @@ pub fn lex(input: &str) -> Result<Vec<SpannedToken>, (String, Option<Span>)> {
                 "while" => TokenKind::While, "do" => TokenKind::Do, "switch" => TokenKind::Switch,
                 "case" => TokenKind::Case, "break" => TokenKind::Break, "continue" => TokenKind::Continue,
                 "try" => TokenKind::Try, "catch" => TokenKind::Catch, "throw" => TokenKind::Throw,
+                "class" => TokenKind::Class, "extends" => TokenKind::Extends, "super" => TokenKind::Super,
                 "fn" => TokenKind::Fn, "dyn" => TokenKind::Dyn, "async" => TokenKind::Async,
                 "await" => TokenKind::Await, "macro" => TokenKind::Macro,
                 _ => TokenKind::Ident(s),
