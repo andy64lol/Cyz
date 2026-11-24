@@ -1,0 +1,15 @@
+// Cyz standard library: time
+extern "C" {
+    int64 cyz_time_now_ms();
+}
+extern "C" {
+    int32 cyz_time_year();
+}
+
+include time.so;
+
+int64 now_ms() { return cyz_time_now_ms(); }
+int32 year() { return cyz_time_year(); }
+
+export now_ms;
+export year;

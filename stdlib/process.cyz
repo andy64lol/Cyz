@@ -1,0 +1,15 @@
+// Cyz standard library: process
+extern "C" {
+    int32 cyz_process_system(string cmd);
+}
+extern "C" {
+    string cyz_process_getenv(string name);
+}
+
+include process.so;
+
+int32 system(string cmd) { return cyz_process_system(cmd); }
+string getenv(string name) { return cyz_process_getenv(name); }
+
+export system;
+export getenv;

@@ -20,7 +20,7 @@
 - [ ] **Tuples and lists** as first-class values.
 - [x] **importAs** — import a module under a custom alias (via `include X as alias`).
 - [ ] **Async I/O** and networking stdlib (TCP, HTTP, sockets).
-- [ ] **File system, process, and OS stdlib** modules (fileio done).
+- [ ] **File system, process, and OS stdlib** modules (fileio, process, time done).
 - [ ] **JSON, CSV, regex, encoding, compress, crypto** stdlib modules.
 - [ ] **SQLite and database** stdlib module.
 - [ ] **Graphics/game** stdlib (raylib-style) with handles.

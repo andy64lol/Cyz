@@ -219,3 +219,17 @@ Backed by the C++ standard library (`stdlib/math.cpp`).
 - `fileio.read(path)` — read entire file as string.
 - `fileio.write(path, data)` — write string to file (truncate).
 - `fileio.exists(path)` — 1 if file exists.
+
+## time
+
+`include time;`
+
+- `time.now_ms()` — current time in milliseconds.
+- `time.year()` — current year.
+
+## process
+
+`include process;`
+
+- `process.system(cmd)` — run a shell command.
+- `process.getenv(name)` — environment variable value.
