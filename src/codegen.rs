@@ -107,6 +107,7 @@ struct Codegen {
     fn_type_names: HashMap<String, String>,
     async_funcs: HashSet<String>,
     task_rets: Vec<Type>,
+    tuple_types: Vec<Type>,
     traits: HashMap<String, TraitDecl>,
     dyn_impls: Vec<(String, Type)>,
 }
@@ -157,6 +158,7 @@ impl Codegen {
             fn_type_names: HashMap::new(),
             async_funcs: HashSet::new(),
             task_rets: Vec::new(),
+            tuple_types: Vec::new(),
             traits: HashMap::new(),
             dyn_impls: Vec::new(),
         }
@@ -253,6 +255,7 @@ impl Codegen {
             Type::Function(params, ret) => self.fn_type_name(params, ret),
             Type::Task(inner) => format!("cyz_task_{}*", mangle_type(&self.resolve_type(inner))),
             Type::Dyn(name) => format!("cyz_dyn_{}", name),
+            Type::Tuple(items) => format!("cyz_tuple_{}", items.iter().map(|t| mangle_type(&self.resolve_type(t))).collect::<Vec<_>>().join("_")),
         }
     }
 
@@ -282,6 +285,13 @@ impl Codegen {
             }
             Type::Array(inner) | Type::Ptr(inner) | Type::Ref(inner) | Type::Task(inner) => self.register_type(inner),
             Type::Dyn(_) => {}
+            Type::Tuple(items) => {
+                for t in items { self.register_type(t); }
+                let key = mangle_type(&Type::Tuple(items.clone()));
+                if !self.tuple_types.iter().any(|t| mangle_type(t) == key) {
+                    self.tuple_types.push(Type::Tuple(items.clone()));
+                }
+            }
             Type::Generic(_, args) => {
                 for a in args {
                     self.register_type(a);
@@ -377,6 +387,11 @@ impl Codegen {
             }
             ExprKind::Member(o, _) | ExprKind::Unary(_, o) | ExprKind::Group(o) | ExprKind::UserLiteral(o, _) => self.collect_types_in_expr(o),
             ExprKind::Cast(o, t) => { self.collect_types_in_expr(o); self.register_type(t); }
+            ExprKind::Tuple(items) => {
+                for i in items { self.collect_types_in_expr(i); }
+                self.register_type(&Type::Tuple(items.iter().map(|e| self.infer_expr_type(e).unwrap_or(Type::Int32)).collect()));
+            }
+            ExprKind::TupleIndex(base, _) => self.collect_types_in_expr(base),
             ExprKind::Await(inner) => self.collect_types_in_expr(inner),
             ExprKind::Ternary(a, b, c) => { self.collect_types_in_expr(a); self.collect_types_in_expr(b); self.collect_types_in_expr(c); }
             ExprKind::StructLiteral(t, fields) => {
@@ -444,7 +459,7 @@ impl Codegen {
             Type::Ptr(_) | Type::Ref(_) | Type::Void => "CYZ_PTR",
             Type::Named(n) if self.enum_defs.contains_key(n) => "CYZ_ENUM",
             Type::Named(_) | Type::Generic(_, _) => "CYZ_CUSTOM",
-            Type::Function(_, _) | Type::Task(_) | Type::Dyn(_) => "CYZ_PTR",
+            Type::Function(_, _) | Type::Task(_) | Type::Dyn(_) | Type::Tuple(_) => "CYZ_PTR",
         }
     }
 
@@ -758,12 +773,17 @@ impl Codegen {
                 let cpp = resolved.with_extension("cpp");
                 let cpp = if cpp.exists() { cpp } else { dir.join(Path::new(name).with_extension("cpp")) };
                 if cpp.exists() {
-                    let status = std::process::Command::new("c++")
-                        .args(["-shared", "-fPIC", "-O2", "-std=c++17"])
-                        .arg(&cpp)
-                        .arg("-o")
-                        .arg(&resolved)
-                        .status();
+                    let mut cmd = std::process::Command::new("c++");
+                    cmd.args(["-shared", "-fPIC", "-O2", "-std=c++17"]);
+                    let stem = cpp.file_stem().and_then(|x| x.to_str()).unwrap_or("");
+                    match stem {
+                        "compress" => { cmd.arg("-lz"); }
+                        "crypto" => { cmd.arg("-lcrypto"); }
+                        "sqlite" => { cmd.arg("-lsqlite3"); }
+                        "tui" => { cmd.arg("-lncurses"); }
+                        _ => {}
+                    }
+                    let status = cmd.arg(&cpp).arg("-o").arg(&resolved).status();
                     if !status.map(|s| s.success()).unwrap_or(false) {
                         return Err(messages::codegen_could_not_find_include(name));
                     }
@@ -784,12 +804,17 @@ impl Codegen {
             if !path.exists() {
                 let cpp = path.with_extension("cpp");
                 if cpp.exists() {
-                    let status = std::process::Command::new("c++")
-                        .args(["-shared", "-fPIC", "-O2", "-std=c++17"])
-                        .arg(&cpp)
-                        .arg("-o")
-                        .arg(&path)
-                        .status();
+                    let mut cmd = std::process::Command::new("c++");
+                    cmd.args(["-shared", "-fPIC", "-O2", "-std=c++17"]);
+                    let stem = cpp.file_stem().and_then(|x| x.to_str()).unwrap_or("");
+                    match stem {
+                        "compress" => { cmd.arg("-lz"); }
+                        "crypto" => { cmd.arg("-lcrypto"); }
+                        "sqlite" => { cmd.arg("-lsqlite3"); }
+                        "tui" => { cmd.arg("-lncurses"); }
+                        _ => {}
+                    }
+                    let status = cmd.arg(&cpp).arg("-o").arg(&path).status();
                     if !status.map(|s| s.success()).unwrap_or(false) {
                         return Err(messages::codegen_could_not_find_include(name));
                     }
@@ -1322,6 +1347,26 @@ impl Codegen {
         }
         if !self.task_rets.is_empty() {
             s.push('\n');
+        }
+        for t in &self.tuple_types {
+            if let Type::Tuple(items) = t {
+                let name = format!("cyz_tuple_{}", items.iter().map(|x| mangle_type(&self.resolve_type(x))).collect::<Vec<_>>().join("_"));
+                s.push_str(&format!("typedef struct {{
+"));
+                for (i, ty) in items.iter().enumerate() {
+                    s.push_str(&format!("  {} _{};
+", self.cty(ty), i));
+                }
+                if items.is_empty() {
+                    s.push_str("  char _empty;
+");
+                }
+                s.push_str(&format!("}} {};
+", name));
+            }
+        }
+        if !self.tuple_types.is_empty() {
+            s.push_str("\n");
         }
         for (name, params, ret) in &self.fn_type_defs {
             let p = if params.is_empty() {
@@ -1967,6 +2012,15 @@ impl Codegen {
             ExprKind::Lambda(l) => {
                 let key = (l.span.start, l.span.end);
                 self.lambda_names.get(&key).cloned().unwrap_or_else(|| "cyz_lambda_missing".to_string())
+            }
+            ExprKind::Tuple(items) => {
+                let ty = self.infer_expr_type(e).unwrap_or(Type::Tuple(vec![]));
+                let name = self.cty(&ty);
+                let vals: Vec<String> = items.iter().map(|i| self.emit_expr(i)).collect::<Result<_, _>>()?;
+                format!("({}){{{}}}", name, vals.join(", "))
+            }
+            ExprKind::TupleIndex(base, idx) => {
+                format!("({})._{}", self.emit_expr(base)?, idx)
             }
             ExprKind::Await(inner) => {
                 let t = match self.infer_expr_type(inner) {
@@ -2639,6 +2693,11 @@ impl Codegen {
                 let ret = self.func_ret.get(name)?.clone();
                 Some(Type::Function(params, Box::new(ret)))
             }),
+            ExprKind::Tuple(items) => Some(Type::Tuple(items.iter().map(|e| self.infer_expr_type_depth(e, depth + 1).unwrap_or(Type::Int32)).collect())),
+            ExprKind::TupleIndex(base, idx) => match self.infer_expr_type_depth(base, depth + 1)? {
+                Type::Tuple(items) => items.get(*idx).cloned(),
+                _ => None,
+            },
             ExprKind::Lambda(l) => Some(Type::Function(
                 l.params.iter().map(|p| p.0.clone()).collect(),
                 Box::new(l.ret.clone()),
@@ -2827,6 +2886,7 @@ fn mangle_type(t: &Type) -> String {
         ),
         Type::Task(inner) => format!("task_{}", mangle_type(inner)),
         Type::Dyn(name) => format!("dyn_{}", name),
+        Type::Tuple(items) => format!("tuple_{}", items.iter().map(mangle_type).collect::<Vec<_>>().join("_")),
     }
 }
 

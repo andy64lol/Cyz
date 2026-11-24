@@ -1,0 +1,15 @@
+// Cyz standard library: crypto
+extern "C" {
+    string cyz_crypto_sha256(string data);
+}
+extern "C" {
+    string cyz_crypto_md5(string data);
+}
+
+include crypto.so;
+
+string sha256(string data) { return cyz_crypto_sha256(data); }
+string md5(string data) { return cyz_crypto_md5(data); }
+
+export sha256;
+export md5;

@@ -301,9 +301,18 @@ fn compile(a: CompileArgs) {
                 if cpp.extension().and_then(|x| x.to_str()) == Some("cpp") {
                     let so = cpp.with_extension("so");
                     if !so.exists() {
-                        let _ = Command::new("c++")
-                            .args(["-shared", "-fPIC", "-O2", "-std=c++17"])
-                            .arg(&cpp).arg("-o").arg(&so).status();
+                        let mut cmd = Command::new("c++");
+                        cmd.args(["-shared", "-fPIC", "-O2", "-std=c++17"]);
+                        let stem = cpp.file_stem().and_then(|x| x.to_str()).unwrap_or("");
+                        match stem {
+                            "compress" => { cmd.arg("-lz"); }
+                            "crypto" => { cmd.arg("-lcrypto"); }
+                            "sqlite" => { cmd.arg("-lsqlite3"); }
+                            "net" => {}
+                            "tui" => { cmd.arg("-lncurses"); }
+                            _ => {}
+                        }
+                        let _ = cmd.arg(&cpp).arg("-o").arg(&so).status();
                     }
                     if so.exists() && !link_inputs.iter().any(|x| x == &so) {
                         link_inputs.push(so);

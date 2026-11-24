@@ -552,6 +552,9 @@ impl<'a> Analyzer<'a> {
                     self.err(span, crate::messages::sema_unknown_trait(name));
                 }
             }
+            Type::Tuple(items) => {
+                for t in items { self.check_type_known(t, span); }
+            }
             Type::Void => self.err(span, crate::messages::sema_void_not_allowed()),
             _ => {}
         }
@@ -649,6 +652,7 @@ fn substitute_type(t: &Type, map: &HashMap<String, Type>) -> Type {
         ),
         Type::Task(inner) => Type::Task(Box::new(substitute_type(inner, map))),
         Type::Dyn(n) => Type::Dyn(n.clone()),
+        Type::Tuple(items) => Type::Tuple(items.iter().map(|t| substitute_type(t, map)).collect()),
         other => other.clone(),
     }
 }
@@ -690,6 +694,7 @@ fn type_name(t: &Type) -> String {
         ),
         Type::Task(inner) => format!("task<{}>", type_name(inner)),
         Type::Dyn(n) => format!("dyn {}", n),
+        Type::Tuple(items) => format!("tuple[{}]", items.iter().map(type_name).collect::<Vec<_>>().join(", ")),
     }
 }
 
@@ -2091,6 +2096,10 @@ impl<'a> Analyzer<'a> {
                     }
                 }
             }
+            ExprKind::Tuple(items) => {
+                for it in items { self.check_expr(it); }
+            }
+            ExprKind::TupleIndex(base, _) => self.check_expr(base),
             ExprKind::Await(inner) => {
                 self.check_expr(inner);
                 match self.infer_expr_type(inner) {
@@ -2746,6 +2755,11 @@ impl<'a> Analyzer<'a> {
                 l.params.iter().map(|p| self.resolve_type(&p.0)).collect(),
                 Box::new(self.resolve_type(&l.ret)),
             )),
+            ExprKind::Tuple(items) => Some(Type::Tuple(items.iter().map(|e| self.infer_expr_type(e).unwrap_or(Type::Int32)).collect())),
+            ExprKind::TupleIndex(base, idx) => match self.infer_expr_type(base)? {
+                Type::Tuple(items) => items.get(*idx).cloned(),
+                _ => None,
+            },
             ExprKind::Await(inner) => match self.infer_expr_type(inner)? {
                 Type::Task(t) => Some(*t),
                 _ => None,

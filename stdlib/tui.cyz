@@ -1,0 +1,35 @@
+// Cyz standard library: tui
+extern "C" {
+    void cyz_tui_init();
+}
+extern "C" {
+    void cyz_tui_end();
+}
+extern "C" {
+    void cyz_tui_clear();
+}
+extern "C" {
+    void cyz_tui_refresh();
+}
+extern "C" {
+    void cyz_tui_print(int32 y, int32 x, string s);
+}
+extern "C" {
+    int32 cyz_tui_getch();
+}
+
+include tui.so;
+
+void init() { cyz_tui_init(); }
+void end() { cyz_tui_end(); }
+void clear() { cyz_tui_clear(); }
+void refresh() { cyz_tui_refresh(); }
+void print(int32 y, int32 x, string s) { cyz_tui_print(y, x, s); }
+int32 getch() { return cyz_tui_getch(); }
+
+export init;
+export end;
+export clear;
+export refresh;
+export print;
+export getch;

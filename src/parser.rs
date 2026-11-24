@@ -464,6 +464,19 @@ impl Parser {
                 self.expect(&TokenKind::RBracket)?;
                 Type::Array(Box::new(inner))
             }
+            TokenKind::Ident(s) if s == "tuple" => {
+                self.bump();
+                self.expect(&TokenKind::LBracket)?;
+                let mut items = Vec::new();
+                if !matches!(self.peek_kind(), TokenKind::RBracket) {
+                    loop {
+                        items.push(self.parse_type()?);
+                        if matches!(self.peek_kind(), TokenKind::Comma) { self.bump(); } else { break; }
+                    }
+                }
+                self.expect(&TokenKind::RBracket)?;
+                Type::Tuple(items)
+            }
             TokenKind::Ptr => { self.bump(); Type::Ptr(Box::new(self.parse_type()?)) }
             TokenKind::Ref => { self.bump(); Type::Ref(Box::new(self.parse_type()?)) }
             TokenKind::Dyn => {
@@ -999,7 +1012,19 @@ impl Parser {
                     let sp = e.span.merge(end);
                     e = Expr::new(ExprKind::Call(Box::new(e), args), sp);
                 }
-                TokenKind::Dot => { self.bump(); let (name, nsp) = self.eat_ident()?; let sp = e.span.merge(nsp); e = Expr::new(ExprKind::Member(Box::new(e), name), sp); }
+                TokenKind::Dot => {
+                    self.bump();
+                    if let TokenKind::Int(s) = self.peek_kind().clone() {
+                        let t = self.bump();
+                        let idx: usize = s.parse().unwrap_or(0);
+                        let sp = e.span.merge(t.span);
+                        e = Expr::new(ExprKind::TupleIndex(Box::new(e), idx), sp);
+                    } else {
+                        let (name, nsp) = self.eat_ident()?;
+                        let sp = e.span.merge(nsp);
+                        e = Expr::new(ExprKind::Member(Box::new(e), name), sp);
+                    }
+                }
                 TokenKind::LBracket => {
                     // Try `callee[Type, ...](args)` before ordinary indexing.
                     let save = self.pos;
@@ -1150,9 +1175,24 @@ impl Parser {
             }
             TokenKind::LParen => {
                 let start = self.bump().span;
-                let e = self.parse_expr()?;
-                let end = self.expect(&TokenKind::RParen)?.span;
-                Ok(Expr::new(ExprKind::Group(Box::new(e)), start.merge(end)))
+                if matches!(self.peek_kind(), TokenKind::RParen) {
+                    let end = self.bump().span;
+                    return Ok(Expr::new(ExprKind::Tuple(Vec::new()), start.merge(end)));
+                }
+                let first = self.parse_expr()?;
+                if matches!(self.peek_kind(), TokenKind::Comma) {
+                    let mut items = vec![first];
+                    while matches!(self.peek_kind(), TokenKind::Comma) {
+                        self.bump();
+                        if matches!(self.peek_kind(), TokenKind::RParen) { break; }
+                        items.push(self.parse_expr()?);
+                    }
+                    let end = self.expect(&TokenKind::RParen)?.span;
+                    Ok(Expr::new(ExprKind::Tuple(items), start.merge(end)))
+                } else {
+                    let end = self.expect(&TokenKind::RParen)?.span;
+                    Ok(Expr::new(ExprKind::Group(Box::new(first)), start.merge(end)))
+                }
             }
             TokenKind::LBracket => {
                 let start = self.bump().span;
@@ -1251,6 +1291,8 @@ fn subst_expr(e: &Expr, map: &HashMap<String, Expr>) -> Expr {
             ExprKind::Lambda(Box::new(inner))
         }
         ExprKind::Await(inner) => ExprKind::Await(Box::new(subst_expr(inner, map))),
+        ExprKind::Tuple(items) => ExprKind::Tuple(items.iter().map(|i| subst_expr(i, map)).collect()),
+        ExprKind::TupleIndex(a, i) => ExprKind::TupleIndex(Box::new(subst_expr(a, map)), *i),
     };
     Expr::new(kind, e.span)
 }

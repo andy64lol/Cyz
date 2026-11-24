@@ -1,0 +1,25 @@
+// Cyz standard library: net
+extern "C" {
+    int64 cyz_net_connect(string host, int32 port);
+}
+extern "C" {
+    int32 cyz_net_send(int64 h, string data);
+}
+extern "C" {
+    string cyz_net_recv(int64 h);
+}
+extern "C" {
+    void cyz_net_close(int64 h);
+}
+
+include net.so;
+
+int64 connect(string host, int32 port) { return cyz_net_connect(host, port); }
+int32 send(int64 h, string data) { return cyz_net_send(h, data); }
+string recv(int64 h) { return cyz_net_recv(h); }
+void close(int64 h) { cyz_net_close(h); }
+
+export connect;
+export send;
+export recv;
+export close;

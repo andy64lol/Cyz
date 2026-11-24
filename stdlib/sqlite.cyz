@@ -1,0 +1,25 @@
+// Cyz standard library: sqlite
+extern "C" {
+    int64 cyz_sqlite_open(string path);
+}
+extern "C" {
+    int32 cyz_sqlite_exec(int64 h, string sql);
+}
+extern "C" {
+    string cyz_sqlite_query(int64 h, string sql);
+}
+extern "C" {
+    void cyz_sqlite_close(int64 h);
+}
+
+include sqlite.so;
+
+int64 open(string path) { return cyz_sqlite_open(path); }
+int32 exec(int64 h, string sql) { return cyz_sqlite_exec(h, sql); }
+string query(int64 h, string sql) { return cyz_sqlite_query(h, sql); }
+void close(int64 h) { cyz_sqlite_close(h); }
+
+export open;
+export exec;
+export query;
+export close;

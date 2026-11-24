@@ -1,0 +1,15 @@
+// Cyz standard library: compress (zlib)
+extern "C" {
+    string cyz_compress(string data);
+}
+extern "C" {
+    string cyz_decompress(string data);
+}
+
+include compress.so;
+
+string compress(string data) { return cyz_compress(data); }
+string decompress(string data) { return cyz_decompress(data); }
+
+export compress;
+export decompress;

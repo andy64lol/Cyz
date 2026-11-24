@@ -159,6 +159,8 @@ pub enum Type {
     Task(Box<Type>),
     /// Trait object: `dyn Trait`.
     Dyn(String),
+    /// Tuple value: `tuple[A, B]`.
+    Tuple(Vec<Type>),
 }
 
 #[derive(Debug, Clone)]
@@ -274,6 +276,10 @@ pub enum ExprKind {
     Lambda(Box<LambdaExpr>),
     /// `await task` yields the task's result.
     Await(Box<Expr>),
+    /// Tuple literal `(a, b, ...)`.
+    Tuple(Vec<Expr>),
+    /// Tuple field access `t.N`.
+    TupleIndex(Box<Expr>, usize),
 }
 
 #[derive(Debug, Clone)]
