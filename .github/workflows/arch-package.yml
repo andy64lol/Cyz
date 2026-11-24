@@ -24,7 +24,6 @@ jobs:
       - name: Build package
         run: |
           cp /tmp/cyz-src/cyz-0.0.1.tar.gz .
-          cp PKGBUILD .
           # run as non-root build user
           useradd -m builder || true
           chown -R builder:builder .
