@@ -233,3 +233,9 @@ Backed by the C++ standard library (`stdlib/math.cpp`).
 
 - `process.system(cmd)` — run a shell command.
 - `process.getenv(name)` — environment variable value.
+
+## json
+
+`include json;`
+
+- `json.quote(s)` — quote and escape a string as a JSON string.

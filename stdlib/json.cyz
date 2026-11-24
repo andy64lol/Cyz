@@ -1,0 +1,10 @@
+// Cyz standard library: json
+extern "C" {
+    string cyz_json_quote(string s);
+}
+
+include json.so;
+
+string quote(string s) { return cyz_json_quote(s); }
+
+export quote;
