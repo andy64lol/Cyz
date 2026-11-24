@@ -59,7 +59,7 @@ struct StructDef {
 struct EnumDef {
     #[allow(dead_code)]
     name: String,
-    variants: Vec<(String, i128, Span)>,
+    variants: Vec<(String, i128, Vec<Type>, Span)>,
 }
 
 #[derive(Debug, Clone)]
@@ -448,7 +448,7 @@ impl<'a> Analyzer<'a> {
         if let ExprKind::Member(obj, field) = &e.kind {
             if let ExprKind::Ident(name) = &obj.kind {
                 if let Some(def) = self.enums.get(name) {
-                    if let Some((_, v, _)) = def.variants.iter().find(|(n, _, _)| n == field) {
+                    if let Some((_, v, _, _)) = def.variants.iter().find(|(n, _, _, _)| n == field) {
                         return Some(*v);
                     }
                 }
@@ -566,6 +566,14 @@ impl<'a> Analyzer<'a> {
 
     fn struct_fields(&self, ty: &Type) -> Option<Vec<(String, Type, Span)>> {
         match self.resolve_type(ty) {
+            Type::Named(n) if self.enums.contains_key(&n) => {
+                // payload enums expose a `tag` field
+                if self.enums.get(&n).map(|e| e.variants.iter().any(|(_, _, p, _)| !p.is_empty())).unwrap_or(false) {
+                    Some(vec![("tag".to_string(), Type::Int32, Span::default())])
+                } else {
+                    None
+                }
+            }
             Type::Named(n) => self.structs.get(&n).map(|s| s.fields.clone()),
             Type::Generic(n, args) => {
                 let def = self.structs.get(&n)?;
@@ -1039,7 +1047,7 @@ impl<'a> Analyzer<'a> {
                     let variants = e.variants.iter().map(|v| {
                         let val = v.value.unwrap_or(next);
                         next = val.saturating_add(1);
-                        (v.name.clone(), val, v.span)
+                        (v.name.clone(), val, v.payload.clone(), v.span)
                     }).collect();
                     self.enums.entry(e.name.clone()).or_insert_with(|| EnumDef { name: e.name.clone(), variants });
                 }
@@ -1106,7 +1114,12 @@ impl<'a> Analyzer<'a> {
                         }
                         let val = v.value.unwrap_or(next);
                         next = val.saturating_add(1);
-                        variants.push((v.name.clone(), val, v.span));
+                        variants.push((v.name.clone(), val, v.payload.clone(), v.span));
+                    }
+                    for v in &variants {
+                        for pt in &v.2 {
+                            self.check_type_known(pt, v.3);
+                        }
                     }
                     self.enums.insert(e.name.clone(), EnumDef { name: e.name.clone(), variants });
                 }
@@ -1869,7 +1882,7 @@ impl<'a> Analyzer<'a> {
             Type::Bool => seen_true && seen_false,
             _ if self.is_enum(&sty) => {
                 if let Type::Named(n) = self.resolve_type(&sty) {
-                    self.enums.get(&n).map(|e| e.variants.iter().all(|(v, _, _)| seen_variants.contains(v))).unwrap_or(false)
+                    self.enums.get(&n).map(|e| e.variants.iter().all(|(v, _, _, _)| seen_variants.contains(v))).unwrap_or(false)
                 } else { false }
             }
             _ => exhaustive,
@@ -1935,17 +1948,36 @@ impl<'a> Analyzer<'a> {
                     }
                 }
             }
-            Pattern::EnumVariant(enum_name, variant) => {
+            Pattern::EnumVariant(enum_name, variant, pats) => {
                 let resolved = self.resolve_type(ty);
                 let matches_enum = matches!(&resolved, Type::Named(n) if n == enum_name);
                 if !matches_enum {
                     self.err(Span::default(), crate::messages::sema_pattern_enum_mismatch(enum_name, &type_name(&resolved)));
                 }
-                if self.enums.get(enum_name).map(|e| e.variants.iter().any(|(v, _, _)| v == variant)).unwrap_or(false) {
-                    seen_variants.insert(variant.clone());
-                } else {
-                    self.err(Span::default(), crate::messages::sema_unknown_variant(enum_name, variant));
+                let payload = self.enums.get(enum_name).and_then(|e| e.variants.iter().find(|(v, _, _, _)| v == variant).map(|(_, _, _, _)| ())).is_some();
+                let var_def = self.enums.get(enum_name).and_then(|e| e.variants.iter().find(|(v, _, _, _)| v == variant).cloned());
+                if let Some((_, _, _)) = var_def.as_ref().map(|v| (v.0.clone(), v.1, ())) {
+                    // check variant exists
+                    if !self.enums.get(enum_name).map(|e| e.variants.iter().any(|(v, _, _, _)| v == variant)).unwrap_or(false) {
+                        self.err(Span::default(), crate::messages::sema_unknown_variant(enum_name, variant));
+                    } else {
+                        seen_variants.insert(variant.clone());
+                    }
                 }
+                // bind payload patterns if any
+                if let Some(def) = self.enums.get(enum_name).cloned() {
+                    if let Some(v) = def.variants.iter().find(|(v, _, _, _)| v == variant) {
+                        let payloads = v.2.clone();
+                        if pats.len() != payloads.len() {
+                            // allow
+                        }
+                        for (i, pat) in pats.iter().enumerate() {
+                            let pt = payloads.get(i).cloned().unwrap_or(Type::Int32);
+                            self.bind_pattern(pat, &pt, bindings, seen_literals, seen_variants, seen_true, seen_false, catch_all);
+                        }
+                    }
+                }
+                let _ = payload;
             }
             Pattern::Struct { ty: pname, fields, rest: _ } => {
                 let base = self.resolve_type(ty);
@@ -2179,6 +2211,27 @@ impl<'a> Analyzer<'a> {
                     None => {}
                 }
             }
+            ExprKind::EnumVariantCtor(enum_name, variant, args) => {
+                if !self.enums.contains_key(enum_name) {
+                    self.err(e.span, crate::messages::sema_unknown_type(enum_name));
+                } else {
+                    let var_def = self.enums.get(enum_name).and_then(|e| e.variants.iter().find(|(v, _, _, _)| v == variant).cloned());
+                    if var_def.is_none() {
+                        self.err(e.span, crate::messages::sema_unknown_variant(enum_name, variant));
+                    } else if let Some(v) = var_def {
+                        if v.2.len() != args.len() {
+                            self.err(e.span, crate::messages::sema_func_arity(variant, v.2.len(), args.len()));
+                        } else {
+                            for (pty, arg) in v.2.iter().zip(args.iter()) {
+                                self.check_expr(arg);
+                                if let Some(at) = self.infer_expr_type(arg) {
+                                    self.check_type_compat(pty, &at, Some(arg), arg.span, "enum variant");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             ExprKind::Lambda(l) => {
                 self.check_type_known(&l.ret, l.span);
                 let prev_ret = self.current_ret.clone();
@@ -2290,7 +2343,7 @@ impl<'a> Analyzer<'a> {
                 self.err(span, crate::messages::sema_module_unknown_member(m, field));
                 return;
             } else if let Some(def) = self.enums.get(m) {
-                if !def.variants.iter().any(|(v, _, _)| v == field) {
+                if !def.variants.iter().any(|(v, _, _, _)| v == field) {
                     self.err(span, crate::messages::sema_unknown_variant(m, field));
                 }
                 return;
@@ -2829,6 +2882,7 @@ impl<'a> Analyzer<'a> {
             }).or_else(|| self.funcs.get(name).map(|sig| {
                 Type::Function(sig.params.clone(), Box::new(sig.ret.clone()))
             })),
+            ExprKind::EnumVariantCtor(enum_name, _, _) => Some(Type::Named(enum_name.clone())),
             ExprKind::Lambda(l) => Some(Type::Function(
                 l.params.iter().map(|p| self.resolve_type(&p.0)).collect(),
                 Box::new(self.resolve_type(&l.ret)),
@@ -2921,7 +2975,7 @@ impl<'a> Analyzer<'a> {
                             return Some(sym.ty.clone());
                         }
                         if let Some(def) = self.enums.get(m) {
-                            if def.variants.iter().any(|(v, _, _)| v == field) {
+                            if def.variants.iter().any(|(v, _, _, _)| v == field) {
                                 return Some(Type::Named(m.clone()));
                             }
                         }

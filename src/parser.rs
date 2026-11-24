@@ -242,14 +242,25 @@ impl Parser {
         let mut variants = Vec::new();
         while !matches!(self.peek_kind(), TokenKind::RBrace | TokenKind::Eof) {
             let (vname, vspan) = self.eat_ident()?;
-            let value = if self.eat_if(TokenKind::Eq) {
+            let mut payload = Vec::new();
+            if matches!(self.peek_kind(), TokenKind::LParen) {
+                self.bump();
+                if !matches!(self.peek_kind(), TokenKind::RParen) {
+                    loop {
+                        payload.push(self.parse_type()?);
+                        if matches!(self.peek_kind(), TokenKind::Comma) { self.bump(); } else { break; }
+                    }
+                }
+                self.expect(&TokenKind::RParen)?;
+            }
+            let value = if payload.is_empty() && self.eat_if(TokenKind::Eq) {
                 let t = self.bump();
                 match t.kind {
                     TokenKind::Int(s) => Some(s.parse::<i128>().map_err(|_| crate::messages::parse_bad_int(&s))?),
                     other => return Err(crate::messages::parse_unexpected_token_expr(&format!("{:?}", other))),
                 }
             } else { None };
-            variants.push(EnumVariant { name: vname, value, span: vspan });
+            variants.push(EnumVariant { name: vname, value, payload, span: vspan });
             if !self.eat_if(TokenKind::Comma) { self.eat_if(TokenKind::Semi); }
         }
         let end = self.expect(&TokenKind::RBrace)?.span;
@@ -891,7 +902,18 @@ impl Parser {
                 }
                 if self.eat_if(TokenKind::Dot) {
                     let (variant, _) = self.eat_ident()?;
-                    return Ok(Pattern::EnumVariant(name, variant));
+                    let mut pats = Vec::new();
+                    if matches!(self.peek_kind(), TokenKind::LParen) {
+                        self.bump();
+                        if !matches!(self.peek_kind(), TokenKind::RParen) {
+                            loop {
+                                pats.push(self.parse_pattern()?);
+                                if matches!(self.peek_kind(), TokenKind::Comma) { self.bump(); } else { break; }
+                            }
+                        }
+                        self.expect(&TokenKind::RParen)?;
+                    }
+                    return Ok(Pattern::EnumVariant(name, variant, pats));
                 }
                 if matches!(self.peek_kind(), TokenKind::LBrace) {
                     self.bump();
@@ -1080,9 +1102,34 @@ impl Parser {
                         let sp = e.span.merge(t.span);
                         e = Expr::new(ExprKind::TupleIndex(Box::new(e), idx), sp);
                     } else {
-                        let (name, nsp) = self.eat_ident()?;
-                        let sp = e.span.merge(nsp);
-                        e = Expr::new(ExprKind::Member(Box::new(e), name), sp);
+                        let (fname, nsp) = self.eat_ident()?;
+                        if matches!(self.peek_kind(), TokenKind::LParen) {
+                            self.expect(&TokenKind::LParen)?;
+                            let mut args = Vec::new();
+                            if !matches!(self.peek_kind(), TokenKind::RParen) {
+                                loop {
+                                    args.push(self.parse_expr()?);
+                                    if matches!(self.peek_kind(), TokenKind::Comma) { self.bump(); } else { break; }
+                                }
+                            }
+                            let end = self.expect(&TokenKind::RParen)?.span;
+                            let sp = e.span.merge(end);
+                            if let ExprKind::Ident(enum_name) = &e.kind {
+                                let is_enum = enum_name.chars().next().map(|c| c.is_uppercase()).unwrap_or(false);
+                                if is_enum {
+                                    e = Expr::new(ExprKind::EnumVariantCtor(enum_name.clone(), fname, args), sp);
+                                } else {
+                                    // normal method/function call on module or value
+                                    let member = Expr::new(ExprKind::Member(Box::new(e), fname), nsp.merge(sp));
+                                    e = Expr::new(ExprKind::Call(Box::new(member), args), sp);
+                                }
+                            } else {
+                                e = Expr::new(ExprKind::Member(Box::new(e), fname), sp);
+                            }
+                        } else {
+                            let sp = e.span.merge(nsp);
+                            e = Expr::new(ExprKind::Member(Box::new(e), fname), sp);
+                        }
                     }
                 }
                 TokenKind::LBracket => {
@@ -1357,6 +1404,7 @@ fn subst_expr(e: &Expr, map: &HashMap<String, Expr>) -> Expr {
         ExprKind::Await(inner) => ExprKind::Await(Box::new(subst_expr(inner, map))),
         ExprKind::Tuple(items) => ExprKind::Tuple(items.iter().map(|i| subst_expr(i, map)).collect()),
         ExprKind::TupleIndex(a, i) => ExprKind::TupleIndex(Box::new(subst_expr(a, map)), *i),
+        ExprKind::EnumVariantCtor(en, vn, args) => ExprKind::EnumVariantCtor(en.clone(), vn.clone(), args.iter().map(|a| subst_expr(a, map)).collect()),
         ExprKind::Super => ExprKind::Super,
     };
     Expr::new(kind, e.span)

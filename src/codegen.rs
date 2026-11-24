@@ -365,6 +365,9 @@ impl Codegen {
     fn collect_types_in_expr(&mut self, e: &Expr) {
         match &e.kind {
             ExprKind::Super => {}
+            ExprKind::EnumVariantCtor(_, _, args) => {
+                for a in args { self.collect_types_in_expr(a); }
+            }
             ExprKind::Lambda(l) => {
                 for (ty, _, _) in &l.params { self.register_type(ty); }
                 self.register_type(&l.ret);
@@ -475,6 +478,7 @@ impl Codegen {
     fn struct_fields_of(&self, t: &Type) -> Option<Vec<(String, Type)>> {
         let t = self.resolve_type(t);
         match t {
+            Type::Named(n) if self.enum_has_payload(&n) => Some(vec![("tag".to_string(), Type::Int32)]),
             Type::Named(n) => self.inst_structs.get(&mangle_type(&Type::Named(n))).map(|s| s.fields.clone()),
             Type::Generic(n, args) => self.inst_structs.get(&mangle_type(&Type::Generic(n, args))).map(|s| s.fields.clone()),
             _ => None,
@@ -1421,7 +1425,21 @@ impl Codegen {
             s.push('\n');
         }
         for def in self.enum_defs.values() {
-            s.push_str(&format!("typedef int32_t cyz_{};\n", def.name));
+            let has_payload = def.variants.iter().any(|v| !v.payload.is_empty());
+            if has_payload {
+                s.push_str("typedef struct { int32_t tag; union {\n");
+                for variant in &def.variants {
+                    if variant.payload.is_empty() { continue; }
+                    s.push_str(&format!("    struct {{ "));
+                    for (i, t) in variant.payload.iter().enumerate() {
+                        s.push_str(&format!("{} _{}; ", self.cty(t), i));
+                    }
+                    s.push_str(&format!("}} {};\n", variant.name));
+                }
+                s.push_str(&format!("  }} payload;\n}} cyz_{};\n", def.name));
+            } else {
+                s.push_str(&format!("typedef int32_t cyz_{};\n", def.name));
+            }
         }
         if !self.enum_defs.is_empty() {
             s.push('\n');
@@ -1544,14 +1562,23 @@ impl Codegen {
         for def in self.enum_defs.values() {
             let fn_name = format!("cyz_fmt_{}", mangle_type(&Type::Named(def.name.clone())));
             s.push_str(&format!("static cyz_string {}(cyz_{} v){{\n", fn_name, def.name));
-            s.push_str("  switch (v) {\n");
+            let has_payload = def.variants.iter().any(|v| !v.payload.is_empty());
+            if has_payload {
+                s.push_str("  switch (v.tag) {\n");
+            } else {
+                s.push_str("  switch (v) {\n");
+            }
             let mut next = 0i128;
             for variant in &def.variants {
                 let val = variant.value.unwrap_or(next);
                 next = val + 1;
                 s.push_str(&format!("  case {}: return \"{}.{}\";\n", val, def.name, variant.name));
             }
-            s.push_str("  default: return cyz_format(\"%d\", (int)v);\n  }\n}\n");
+            if has_payload {
+                s.push_str("  default: return cyz_format(\"%d\", (int)v.tag);\n  }\n}\n");
+            } else {
+                s.push_str("  default: return cyz_format(\"%d\", (int)v);\n  }\n}\n");
+            }
         }
         if !self.inst_structs.is_empty() || !self.enum_defs.is_empty() {
             s.push('\n');
@@ -1922,9 +1949,28 @@ impl Codegen {
             Pattern::Literal(expr) => {
                 conds.push(format!("{} == {}", value, self.emit_expr(expr)?));
             }
-            Pattern::EnumVariant(enum_name, variant) => {
+            Pattern::EnumVariant(enum_name, variant, pats) => {
                 let val = self.enum_value(enum_name, variant).unwrap_or(0);
-                conds.push(format!("{} == {}", value, val));
+                if self.enum_has_payload(enum_name) {
+                    conds.push(format!("{}.tag == {}", value, val));
+                    if let Some(def) = self.enum_defs.get(enum_name).cloned() {
+                        if let Some(vd) = def.variants.iter().find(|v| v.name == *variant) {
+                            let pad = "  ".repeat(indent);
+                            for (i, pat) in pats.iter().enumerate() {
+                                if let Pattern::Binding(name) = pat {
+                                    if name != "_" {
+                                        let pt = vd.payload.get(i).cloned().unwrap_or(Type::Int32);
+                                        let access = format!("{}.payload.{}._{}", value, variant, i);
+                                        prelude.push_str(&format!("{}  {} {} = {};
+", pad, self.cty(&pt), name, access));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    conds.push(format!("{} == {}", value, val));
+                }
             }
             Pattern::Struct { ty: sty, fields, .. } => {
                 let struct_ty = Type::Named(sty.clone());
@@ -1951,6 +1997,10 @@ impl Codegen {
             }
         }
         Ok(())
+    }
+
+    fn enum_has_payload(&self, enum_name: &str) -> bool {
+        self.enum_defs.get(enum_name).map(|d| d.variants.iter().any(|v| !v.payload.is_empty())).unwrap_or(false)
     }
 
     fn enum_value(&self, enum_name: &str, variant: &str) -> Option<i128> {
@@ -2062,6 +2112,28 @@ impl Codegen {
                     format!("(({}){})", self.cty(&resolved), self.emit_expr(inner)?)
                 }
             }
+            ExprKind::EnumVariantCtor(enum_name, variant, args) => {
+                let val = self.enum_value(enum_name, variant).unwrap_or(0);
+                if self.enum_has_payload(enum_name) {
+                    let var_def = self.enum_defs.get(enum_name).and_then(|d| d.variants.iter().find(|v| v.name == *variant).cloned());
+                    if let Some(vd) = var_def {
+                        if vd.payload.is_empty() || args.is_empty() {
+                            format!("(cyz_{} ){{ .tag = {} }}", enum_name, val)
+                        } else {
+                            let mut inits = Vec::new();
+                            for (i, a) in args.iter().enumerate() {
+                                inits.push(format!("._{} = {}", i, self.emit_expr(a)?));
+                            }
+                            let payload_inits = inits.join(", ");
+                            format!("(cyz_{} ){{ .tag = {}, .payload.{} = {{ {} }} }}", enum_name, val, variant, payload_inits)
+                        }
+                    } else {
+                        format!("(cyz_{} ){{ .tag = {} }}", enum_name, val)
+                    }
+                } else {
+                    val.to_string()
+                }
+            }
             ExprKind::Lambda(l) => {
                 let key = (l.span.start, l.span.end);
                 self.lambda_names.get(&key).cloned().unwrap_or_else(|| "cyz_lambda_missing".to_string())
@@ -2160,6 +2232,9 @@ impl Codegen {
                     return Ok(c.clone());
                 }
                 if let Some(v) = self.enum_value(m, field) {
+                    if self.enum_has_payload(m) {
+                        return Ok(format!("(cyz_{} ){{ .tag = {} }}", m, v));
+                    }
                     return Ok(format!("((cyz_{}){})", m, v));
                 }
             }
@@ -2757,6 +2832,7 @@ impl Codegen {
                 Type::Tuple(items) => items.get(*idx).cloned(),
                 _ => None,
             },
+            ExprKind::EnumVariantCtor(enum_name, _, _) => Some(Type::Named(enum_name.clone())),
             ExprKind::Lambda(l) => Some(Type::Function(
                 l.params.iter().map(|p| p.0.clone()).collect(),
                 Box::new(l.ret.clone()),

@@ -120,7 +120,7 @@ intentionally not implemented:
 - [x] **Macros** and file-scoped public macros.
 - [x] **First-class functions and closures** (non-capturing lambdas + function values).
 - [x] **Templates / classes** with inheritance (`extends`, `super`).
-- [ ] **Enums with payloads** and pattern matching on payloads.
+- [x] **Enums with payloads** and pattern matching on payloads.
 - [x] **Tuples** as first-class values (tuple type and indexing).
 - [x] **importAs** — import a module under a custom alias (via `include X as alias`).
 - [x] **Async I/O** and networking stdlib (TCP sockets via `net`).

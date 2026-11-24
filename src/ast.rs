@@ -111,6 +111,7 @@ pub struct EnumDecl {
 pub struct EnumVariant {
     pub name: String,
     pub value: Option<i128>,
+    pub payload: Vec<Type>,
     pub span: Span,
 }
 
@@ -220,7 +221,7 @@ pub enum Pattern {
     Wildcard,
     Binding(String),
     Literal(Expr),
-    EnumVariant(String, String),
+    EnumVariant(String, String, Vec<Pattern>),
     Struct { ty: String, fields: Vec<(String, Pattern, Span)>, #[allow(dead_code)] rest: bool },
     Or(Vec<Pattern>),
 }
@@ -287,6 +288,8 @@ pub enum ExprKind {
     Lambda(Box<LambdaExpr>),
     /// `await task` yields the task's result.
     Await(Box<Expr>),
+    /// Enum variant construction `Enum.Variant(args)`.
+    EnumVariantCtor(String, String, Vec<Expr>),
     /// `super` reference in a method.
     Super,
     /// Tuple literal `(a, b, ...)`.
