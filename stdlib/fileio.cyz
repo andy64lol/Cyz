@@ -1,0 +1,20 @@
+// Cyz standard library: fileio
+extern "C" {
+    string cyz_file_read(string path);
+}
+extern "C" {
+    int32 cyz_file_write(string path, string data);
+}
+extern "C" {
+    int32 cyz_file_exists(string path);
+}
+
+include fileio.so;
+
+string read(string path) { return cyz_file_read(path); }
+int32 write(string path, string data) { return cyz_file_write(path, data); }
+int32 exists(string path) { return cyz_file_exists(path); }
+
+export read;
+export write;
+export exists;

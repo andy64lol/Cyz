@@ -211,3 +211,11 @@ Backed by the C++ standard library (`stdlib/math.cpp`).
 - `random.rand()` — pseudo-random integer.
 - `random.srand(seed)` — seed the generator.
 - `random.rand_range(lo, hi)` — inclusive range.
+
+## fileio
+
+`include fileio;`
+
+- `fileio.read(path)` — read entire file as string.
+- `fileio.write(path, data)` — write string to file (truncate).
+- `fileio.exists(path)` — 1 if file exists.

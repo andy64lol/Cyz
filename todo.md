@@ -4,7 +4,7 @@
 - [ ] **Macros / compile-time metaprogramming**.
 - [ ] **Async/await and concurrency primitives**.
 - [ ] **Dynamic dispatch / vtables** for traits (currently monomorphized).
-- [ ] **Pattern guards with complex expressions** and exhaustiveness for arrays/structs.
+- [x] **Pattern guards** with complex expressions.
 - [ ] **Package manager** and remote dependency resolution.
 - [ ] **Incremental compilation and caching**.
 - [ ] **Language server (LSP)** and editor integration.
@@ -18,9 +18,9 @@
 - [ ] **Templates / classes** with inheritance (`extends`, `super`).
 - [ ] **Enums with payloads** and pattern matching on payloads.
 - [ ] **Tuples and lists** as first-class values.
-- [ ] **importAs** — import a module under a custom alias.
+- [x] **importAs** — import a module under a custom alias (via `include X as alias`).
 - [ ] **Async I/O** and networking stdlib (TCP, HTTP, sockets).
-- [ ] **File system, process, and OS stdlib** modules.
+- [ ] **File system, process, and OS stdlib** modules (fileio done).
 - [ ] **JSON, CSV, regex, encoding, compress, crypto** stdlib modules.
 - [ ] **SQLite and database** stdlib module.
 - [ ] **Graphics/game** stdlib (raylib-style) with handles.
