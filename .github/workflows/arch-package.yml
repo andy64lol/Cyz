@@ -1,6 +1,6 @@
 name: Arch Package
 
-on:
+"on":
   push:
   pull_request:
   workflow_dispatch:
@@ -34,5 +34,3 @@ jobs:
         with:
           name: cyz-arch-package
           path: ./*.pkg.tar.zst
-EOF
-echo done
