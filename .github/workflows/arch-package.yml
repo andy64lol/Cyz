@@ -13,16 +13,20 @@ jobs:
         include:
           - arch: x86_64
             runner: ubuntu-latest
+            container: archlinux:latest
           - arch: aarch64
             runner: ubuntu-24.04-arm
+            # The official archlinux image has no arm64 manifest; use an
+            # Arch Linux ARM image on the native arm64 runner instead.
+            container: menci/archlinuxarm:latest
     runs-on: ${{ matrix.runner }}
-    container: archlinux:latest
+    container: ${{ matrix.container }}
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies
         run: |
           pacman -Syu --noconfirm
-          pacman -S --noconfirm --needed base-devel rust cargo gcc
+          pacman -S --noconfirm --needed base-devel rust cargo gcc git shadow
       - name: Read package version
         run: echo "PKGVER=$(sed -n 's/^pkgver=//p' PKGBUILD)" >> "$GITHUB_ENV"
       - name: Prepare source tarball
