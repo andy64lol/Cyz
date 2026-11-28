@@ -1,4 +1,4 @@
-## Next milestones (P0–P3 complete, P4 planned)
+## Next milestones (P0–P3 complete, P4 in progress)
 
 ### P0 — correctness and usability (complete)
 
@@ -50,13 +50,17 @@
 - [x] **Long-running memory policy**: added `arena.checkpoint()` / `arena.reset(id)`
       runtime hooks with a 200k-iteration stress test; 5M iterations stay at ~2 MB RSS.
 
-### P4 — stdlib and docs
+### P4 — stdlib and docs (conformance + reference complete, expansion ongoing)
 
-- [ ] **Module conformance tests**: most stdlib modules have `.cyz` wrappers and `.so`
-      backends but no automated behavior tests; add one smoke test per module.
-- [ ] **Stdlib API reference**: document signatures, return values, and error behavior for
-      `net`, `sqlite`, `json`, `csv`, `regex`, `compress`, `crypto`, `time`, `tui`, and
-      `raylib` with runnable examples.
+- [x] **Module conformance tests**: added `tests/stdlib.rs` with a smoke test for every
+      shipped module. Deterministic modules are compiled and executed; `net`, `tui`, and
+      `raylib` are compile-only because they need a network, terminal, or display.
+- [x] **Stdlib API reference**: `docs/stdlib.md` now lists signatures, return values, and
+      error behavior for all modules, including the compiler-provided `arena` hooks.
+- [ ] **More stdlib backends**: keep expanding the standard library with additional C++,
+      C, and Rust-backed modules. Each new module should ship a `.cyz` wrapper, a backend
+      under `stdlib/`, an entry in `docs/stdlib.md`, and a conformance test in
+      `tests/stdlib.rs`.
 
 ## Future language features
 
@@ -196,7 +200,7 @@ intentionally not implemented:
 ## Verification (2026-11-28)
 
 All checklist items above were audited against the implementation. `cargo build --release`,
-`cargo test` (17 unit + 23 feature + 3 LSP + 18 semantic tests), every `example/*.cyz`, every stdlib
+`cargo test` (17 unit + 23 feature + 3 LSP + 18 semantic + 17 stdlib tests), every `example/*.cyz`, every stdlib
 module, and `make bench` pass.
 
 Gaps found and fixed during the audit:
