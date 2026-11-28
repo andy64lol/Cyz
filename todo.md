@@ -1,4 +1,4 @@
-## Next milestones (P0–P3 complete, P4 in progress)
+## Next milestones (P0–P4 complete)
 
 ### P0 — correctness and usability (complete)
 
@@ -49,18 +49,41 @@
       `sema::analyze_with` so warnings can be promoted to errors, with localized messages.
 - [x] **Long-running memory policy**: added `arena.checkpoint()` / `arena.reset(id)`
       runtime hooks with a 200k-iteration stress test; 5M iterations stay at ~2 MB RSS.
+      Added `unvar <type> <name>;` to release locals (owned strings/arrays are freed
+      immediately) with checks against globals, handles, and live pointer/reference targets.
 
-### P4 — stdlib and docs (conformance + reference complete, expansion ongoing)
+### P4 — stdlib and docs (complete)
 
 - [x] **Module conformance tests**: added `tests/stdlib.rs` with a smoke test for every
       shipped module. Deterministic modules are compiled and executed; `net`, `tui`, and
       `raylib` are compile-only because they need a network, terminal, or display.
-- [x] **Stdlib API reference**: `docs/stdlib.md` now lists signatures, return values, and
+- [x] **Stdlib API reference**: `docs/stdlibs/README.md` now lists signatures, return values, and
       error behavior for all modules, including the compiler-provided `arena` hooks.
-- [ ] **More stdlib backends**: keep expanding the standard library with additional C++,
-      C, and Rust-backed modules. Each new module should ship a `.cyz` wrapper, a backend
-      under `stdlib/`, an entry in `docs/stdlib.md`, and a conformance test in
-      `tests/stdlib.rs`.
+- [x] **More stdlib backends**: added `text` and `fs` (C++17), `bits` (plain C), and `hash`
+      and `path` (dependency-free Rust cdylibs). Each ships a `.cyz` wrapper, a backend under
+      `stdlib/`, API docs, and conformance tests. Future modules follow the same pattern.
+
+## Follow-up work (2026-11-28)
+
+- [x] **Docs split**: `docs/stdlib.md` was replaced by `docs/stdlibs/` with an index, one
+      page per module, and separate array/runtime pages; all doc links were updated.
+- [x] **`unvar`**: language, analyzer, code generator, formatter, runtime owned-allocation
+      registry, tests, and documentation for explicit local-variable release.
+
+## Classes (2026-11-28)
+
+- [x] **Class syntax**: `class C()` with `init(...)`, `fn` methods, `type this.field = value;`
+      field declarations, `new C -> name(args);`, and `this` as the instance receiver.
+      Constructor parameter types are inferred from field declarations; method return types
+      are inferred when omitted.
+- [x] **Inheritance**: `class D extends B()` inherits fields and methods. Inherited methods
+      are called through a base-view cast; inherited fields can be re-declared in a derived
+      constructor to infer parameter types (duplicates are collapsed).
+- [x] **Feature decisions documented**: fields are public by default; no static members yet;
+      `unvar C x;` is the drop equivalent; one `init` per class (no overloads yet); methods
+      can modify fields via `this.field = value;`. See `docs/language.md` and `docs/spec.md`.
+- [x] **Tests**: `tests/classes.rs` covers the requested example, inheritance with field
+      mutation, duplicate-constructor rejection, and formatter round-tripping.
 
 ## Future language features
 
@@ -105,7 +128,7 @@
       types, scopes, expressions, literal typing, arrays, pointers/references, modules,
       data flow, evaluation, diagnostics, and limitations.
 - [x] **Documentation refresh**: `docs/language.md`, `docs/compiler.md`,
-      `docs/semantics.md`, `docs/stdlib.md`, and `docs/README.md` now describe the
+      `docs/semantics.md`, `docs/stdlibs/README.md`, and `docs/README.md` now describe the
       implemented language, CLI, semantics, array runtime, and `io` module.
 
 ### Language implementation
@@ -200,7 +223,7 @@ intentionally not implemented:
 ## Verification (2026-11-28)
 
 All checklist items above were audited against the implementation. `cargo build --release`,
-`cargo test` (17 unit + 23 feature + 3 LSP + 18 semantic + 17 stdlib tests), every `example/*.cyz`, every stdlib
+`cargo test` (17 unit + 4 class + 24 feature + 3 LSP + 21 semantic + 22 stdlib tests), every `example/*.cyz`, every stdlib
 module, and `make bench` pass.
 
 Gaps found and fixed during the audit:

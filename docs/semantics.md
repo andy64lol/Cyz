@@ -156,6 +156,9 @@ Cyz lifetime rules:
 14. Assigning through a reference modifies its target's value; it does not redirect the
     reference.
 15. Pointers and references must be meaningfully used.
+16. `unvar` releases a local variable; globals and pointer/reference handles are rejected.
+17. A variable cannot be `unvar`red while a live pointer or reference targets it.
+18. Using a variable after `unvar` is a compile-time error.
 
 In addition to the numbered rules, the implementation enforces:
 
@@ -226,7 +229,7 @@ Arrays are runtime values with heap storage. The rules are:
 - Assignment and function passing copy the descriptor but share storage.
 - Arrays are not subject to pointer/reference destruction rules and are never freed.
 
-See [Standard library](stdlib.md) for the runtime representation and printing.
+See [Standard library](stdlibs/README.md) for the runtime representation and printing.
 
 ## 10. Modules, includes, and visibility
 

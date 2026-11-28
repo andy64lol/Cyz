@@ -1,0 +1,25 @@
+// Cyz standard library: fs (C++17 filesystem backend)
+extern "C" {
+    int32 cyz_fs_mkdir(string path);
+}
+extern "C" {
+    int32 cyz_fs_remove(string path);
+}
+extern "C" {
+    int32 cyz_fs_exists(string path);
+}
+extern "C" {
+    string cyz_fs_list(string path);
+}
+
+include fs.so;
+
+int32 mkdir(string path) { return cyz_fs_mkdir(path); }
+int32 remove(string path) { return cyz_fs_remove(path); }
+int32 exists(string path) { return cyz_fs_exists(path); }
+string list(string path) { return cyz_fs_list(path); }
+
+export mkdir;
+export remove;
+export exists;
+export list;

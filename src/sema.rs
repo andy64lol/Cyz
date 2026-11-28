@@ -167,6 +167,7 @@ pub struct Analyzer<'a> {
     traits: HashMap<String, TraitDef>,
     methods: Vec<MethodDef>,
     class_bases: HashMap<String, String>,
+    constructor_params: HashMap<String, Vec<Type>>,
     literals: HashMap<String, String>,
     literal_sigs: HashMap<String, FuncSig>,
     scopes: Vec<Scope>,
@@ -206,6 +207,7 @@ impl<'a> Analyzer<'a> {
             traits: HashMap::new(),
             methods: Vec::new(),
             class_bases: HashMap::new(),
+            constructor_params: HashMap::new(),
             literals: HashMap::new(),
             literal_sigs: HashMap::new(),
             scopes: Vec::new(),
@@ -268,7 +270,7 @@ impl<'a> Analyzer<'a> {
         // unreachable, so check them before the reachability guard below.
         for name in &scope.order {
             let Some(sym) = scope.vars.get(name) else { continue; };
-            if sym.read || name.starts_with('_') {
+            if sym.read || name.starts_with('_') || name == "self" || self.flow.destroyed.contains(&sym.id) {
                 continue;
             }
             match sym.kind {
@@ -655,6 +657,13 @@ impl<'a> Analyzer<'a> {
 
     fn find_method(&self, owner: &Type, name: &str) -> Option<FuncSig> {
         let owner = self.resolve_type(owner);
+        if let Type::Named(class_name) = &owner {
+            if let Some(base) = self.class_bases.get(class_name).cloned() {
+                if let Some(sig) = self.find_method(&Type::Named(base), name) {
+                    return Some(sig);
+                }
+            }
+        }
         for def in &self.methods {
             if def.name != name {
                 continue;
@@ -1190,6 +1199,9 @@ impl<'a> Analyzer<'a> {
                     self.err(c.span, crate::messages::sema_duplicate_decl(&c.name));
                     continue;
                 }
+                if let Some(ctor) = &c.constructor {
+                    self.constructor_params.insert(c.name.clone(), ctor.params.iter().map(|p| self.resolve_type(&p.0)).collect());
+                }
                 let mut fields = Vec::new();
                 if let Some(base) = &c.base {
                     if let Some(bdef) = self.structs.get(base) {
@@ -1199,6 +1211,7 @@ impl<'a> Analyzer<'a> {
                     }
                 }
                 for f in &c.fields {
+                    if fields.iter().any(|(n, _, _)| n == &f.name) { continue; }
                     fields.push((f.name.clone(), f.ty.clone(), f.span));
                 }
                 if let Some(base) = &c.base {
@@ -1542,6 +1555,34 @@ impl<'a> Analyzer<'a> {
                     }
                 }
             }
+            Stmt::FieldDecl { ty, init, .. } => {
+                self.check_type_known(ty, Span::default());
+                let resolved = self.resolve_type(ty);
+                if let Some(e) = init {
+                    self.check_expr_expected(e, Some(&resolved));
+                    if let Some(t) = self.infer_expr_type(e) {
+                        self.check_type_compat(&resolved, &t, Some(e), e.span, "field initializer");
+                    }
+                }
+            }
+            Stmt::New { class_name, name, args, span } => {
+                self.check_type_known(&Type::Named(class_name.clone()), *span);
+                let ty = self.resolve_type(&Type::Named(class_name.clone()));
+                for a in args { self.check_expr(a); }
+                let params = self.constructor_params.get(class_name).cloned();
+                if let Some(params) = params {
+                    if params.len() != args.len() {
+                        self.err(*span, crate::messages::sema_func_arity(class_name, params.len(), args.len()));
+                    }
+                    for (i, arg) in args.iter().enumerate() {
+                        if let Some(pt) = params.get(i) {
+                            self.check_argument(pt, arg);
+                        }
+                    }
+                }
+                let id = self.declare_local(name, ty, false, true, *span, SymKind::Var);
+                if let Some(id) = id { self.flow.initialized.insert(id); }
+            }
             Stmt::Expr(e) => self.check_expr(e),
             Stmt::Return(e, sp) => {
                 if let Some(ret) = self.current_ret.clone() {
@@ -1858,6 +1899,11 @@ impl<'a> Analyzer<'a> {
                     self.flow.destroyed.insert(id);
                 }
             }
+            Stmt::Unvar { ty, name, span } => {
+                if let Some(id) = self.validate_unvar(ty, name, *span) {
+                    self.flow.destroyed.insert(id);
+                }
+            }
             Stmt::Match { scrutinee, arms, span } => self.analyze_match(scrutinee, arms, *span),
             Stmt::Try { body, catch_name, catch_body, span } => {
                 let input = self.flow.clone();
@@ -2078,6 +2124,43 @@ impl<'a> Analyzer<'a> {
         }
     }
 
+    fn validate_unvar(&mut self, ty: &Type, name: &str, span: Span) -> Option<usize> {
+        let expected = self.resolve_type(ty);
+        let Some(sym) = self.lookup_var(name, span).cloned() else {
+            self.err(span, crate::messages::sema_undefined_var(name));
+            return None;
+        };
+        if sym.is_global {
+            self.err(span, crate::messages::sema_unvar_global(name));
+            return None;
+        }
+        if matches!(sym.kind, SymKind::Ptr { .. } | SymKind::Ref { .. }) {
+            self.err(span, crate::messages::sema_unvar_handle(name));
+            return None;
+        }
+        if !types_exact_eq(&expected, &sym.ty) {
+            self.err(span, crate::messages::sema_unvar_type_mismatch(name, &type_name(&sym.ty), &type_name(&expected)));
+            return None;
+        }
+        if self.flow.destroyed.contains(&sym.id) {
+            self.err(span, crate::messages::sema_already_unvarred(name));
+            return None;
+        }
+        for scope in &self.scopes {
+            for (handle_name, handle) in &scope.vars {
+                let target_id = match &handle.kind {
+                    SymKind::Ptr { target, .. } | SymKind::Ref { target, .. } => target.id,
+                    _ => continue,
+                };
+                if target_id == Some(sym.id) && !self.flow.destroyed.contains(&handle.id) {
+                    self.err(span, crate::messages::sema_unvar_has_handles(name, handle_name));
+                    return None;
+                }
+            }
+        }
+        Some(sym.id)
+    }
+
     fn validate_ptr_ref_target(&mut self, declared_ty: &Type, target: &Expr, span: Span, is_ptr: bool) {
         let kind_str = if is_ptr { "pointer" } else { "reference" };
         let declared_ty = self.resolve_type(declared_ty);
@@ -2177,7 +2260,7 @@ impl<'a> Analyzer<'a> {
 impl<'a> Analyzer<'a> {
     fn check_expr(&mut self, e: &Expr) {
         match &e.kind {
-            ExprKind::Super => {
+            ExprKind::Super | ExprKind::This => {
                 // type resolved in infer; nothing to check
             }
             ExprKind::Ident(name) => {
@@ -2188,6 +2271,10 @@ impl<'a> Analyzer<'a> {
                     return;
                 }
                 if let Some(sym) = self.lookup_var(name, e.span) {
+                    if self.flow.destroyed.contains(&sym.id) {
+                        self.err(e.span, crate::messages::sema_use_after_unvar(name));
+                        return;
+                    }
                     if !self.is_initialized(sym) {
                         self.err(e.span, crate::messages::sema_used_before_assignment(name));
                     }
@@ -2417,7 +2504,7 @@ impl<'a> Analyzer<'a> {
     fn check_assign(&mut self, lhs: &Expr, rhs: &Expr, span: Span) {
         let rhs_ty = self.infer_expr_type(rhs);
         match &lhs.kind {
-            ExprKind::Super => {
+            ExprKind::Super | ExprKind::This => {
                 // type resolved in infer; nothing to check
             }
             ExprKind::Ident(name) => {
@@ -2442,6 +2529,10 @@ impl<'a> Analyzer<'a> {
                     self.err(lhs.span, crate::messages::sema_undefined_var(name));
                     return;
                 };
+                if self.flow.destroyed.contains(&sym.id) {
+                    self.err(lhs.span, crate::messages::sema_use_after_unvar(name));
+                    return;
+                }
                 if sym.is_const {
                     self.err(lhs.span, crate::messages::sema_cannot_assign_const(name));
                 }
@@ -2850,7 +2941,7 @@ impl<'a> Analyzer<'a> {
 
     fn check_mutable_lvalue(&mut self, obj: &Expr, method: &str, span: Span) {
         match &obj.kind {
-            ExprKind::Super => {
+            ExprKind::Super | ExprKind::This => {
                 // type resolved in infer; nothing to check
             }
             ExprKind::Ident(name) => {
@@ -2946,6 +3037,7 @@ impl<'a> Analyzer<'a> {
             ExprKind::Str(_) | ExprKind::InterpolatedString(_) => Some(Type::String),
             ExprKind::Char(_) => Some(Type::Char),
             ExprKind::Super => self.current_base.clone(),
+            ExprKind::This => self.current_self.clone(),
             ExprKind::Ident(name) => self.lookup_var(name, e.span).map(|s| match &s.ty {
                 Type::Ref(inner) | Type::Ptr(inner) => (**inner).clone(),
                 other => other.clone(),
@@ -3150,6 +3242,14 @@ pub fn analyze_with(program: &Program, filename: &str, source: &str, include_dir
                 let owner = a.resolve_type(&Type::Named(c.name.clone()));
                 for m in &c.methods {
                     a.analyze_function(m, Some(owner.clone()), &[]);
+                }
+                if let Some(ctor) = &c.constructor {
+                    let f = Function {
+                        generics: Vec::new(), ret_type: Type::Void, name: "init".into(),
+                        params: ctor.params.clone(), body: ctor.body.clone(), span: ctor.span,
+                        origin: None, is_async: false,
+                    };
+                    a.analyze_function(&f, Some(owner.clone()), &[]);
                 }
             }
             Item::Include(_, _) | Item::ImportAs(_, _, _) | Item::Export(_, _) | Item::Extern(_) | Item::Struct(_) | Item::Union(_)

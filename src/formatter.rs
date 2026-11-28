@@ -149,17 +149,36 @@ impl<'a> Formatter<'a> {
                 self.push("\n}");
             }
             Item::Class(c) => {
-                self.push(&format!("class {}", c.name));
+                self.push(&format!("class {}()", c.name));
                 if let Some(base) = &c.base {
-                    self.push(&format!(" extends {}", base));
+                    self.push(&format!(" extends {}()", base));
                 }
                 self.push(" {");
+                if let Some(ctor) = &c.constructor {
+                    let params = ctor.params.iter().map(|(_, n, _)| n.clone()).collect::<Vec<_>>().join(", ");
+                    self.push(&format!("\n  init({})", params));
+                    let saved = self.indent;
+                    self.indent = saved + 1;
+                    self.block(|this| this.stmts(&ctor.body, false));
+                    self.indent = saved;
+                }
+                let ctor_fields: Vec<String> = c.constructor.as_ref().map(|ctor| ctor.body.iter().filter_map(|s| match s {
+                    Stmt::FieldDecl { name, .. } => Some(name.clone()), _ => None,
+                }).collect()).unwrap_or_default();
                 for field in &c.fields {
+                    if ctor_fields.contains(&field.name) { continue; }
                     self.push(&format!("\n  {} {};", self.ty(&field.ty), field.name));
                 }
                 for method in &c.methods {
-                    self.push("\n  ");
-                    self.function(method, true);
+                    let params = method.params.iter().map(|(t, n, _)| format!("{} {}", self.ty(t), n)).collect::<Vec<_>>().join(", ");
+                    self.push(&format!("\n  fn {}({})", method.name, params));
+                    if !matches!(method.ret_type, Type::Void) {
+                        self.push(&format!(" -> {}", self.ty(&method.ret_type)));
+                    }
+                    let saved = self.indent;
+                    self.indent = saved + 1;
+                    self.block(|this| this.stmts(&method.body, false));
+                    self.indent = saved;
                 }
                 self.push("\n}");
             }
@@ -281,6 +300,14 @@ impl<'a> Formatter<'a> {
     fn stmt(&mut self, stmt: &Stmt) {
         match stmt {
             Stmt::VarDecl(v) => self.var_decl(v),
+            Stmt::FieldDecl { ty, name, init, .. } => {
+                self.push(&self.ty(ty)); self.push(" this."); self.push(name);
+                if let Some(e) = init { self.push(" = "); self.push(&self.expr(e)); }
+                self.push(";");
+            }
+            Stmt::New { class_name, name, args, .. } => {
+                self.push(&format!("new {} -> {}({});", class_name, name, args.iter().map(|a| self.expr(a)).collect::<Vec<_>>().join(", ")));
+            }
             Stmt::Expr(e) => {
                 self.push(&self.expr(e));
                 self.push(";");
@@ -382,6 +409,9 @@ impl<'a> Formatter<'a> {
                     self.expr(target)
                 ));
             }
+            Stmt::Unvar { ty, name, .. } => {
+                self.push(&format!("unvar {} {};", self.ty(ty), name));
+            }
             Stmt::Match { scrutinee, arms, .. } => {
                 self.push(&format!("match ({})", self.expr(scrutinee)));
                 self.block(|this| {
@@ -452,7 +482,8 @@ impl<'a> Formatter<'a> {
             | ExprKind::Char(_)
             | ExprKind::InterpolatedString(_)
             | ExprKind::Ident(_)
-            | ExprKind::Super => (
+            | ExprKind::Super
+            | ExprKind::This => (
                 10,
                 self.leaf(e).unwrap_or("").to_string(),
                 false,

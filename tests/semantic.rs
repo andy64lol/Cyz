@@ -43,6 +43,58 @@ fn compile_err(src: &str, name: &str, expected: &[&str]) {
 }
 
 #[test]
+fn unvar_rejects_use_after_release() {
+    compile_err(
+        "int main() { int32 x = 1; unvar int32 x; return x; }\n",
+        "unvar_use",
+        &["already released with unvar", "test.cyz:"],
+    );
+}
+
+#[test]
+fn unvar_rejects_live_pointer_targets() {
+    compile_err(
+        r#"
+include io;
+int main() {
+    int32 x = 1;
+    ptr int32 p -> x;
+    unvar int32 x;
+    io.printf("{}\n", p);
+    unptr int32 p -> x;
+    return 0;
+}
+"#,
+        "unvar_ptr",
+        &["while 'p' still points to it", "test.cyz:"],
+    );
+}
+
+#[test]
+fn unvar_rejects_globals_and_handles() {
+    compile_err(
+        "global int32 g = 1;\nint main() { unvar int32 g; return 0; }\n",
+        "unvar_global",
+        &["Cannot unvar global variable", "test.cyz:"],
+    );
+    compile_err(
+        r#"
+include io;
+int main() {
+    int32 x = 1;
+    ptr int32 p -> x;
+    io.printf("{}\n", p);
+    unvar ptr int32 p;
+    unptr int32 p -> x;
+    return 0;
+}
+"#,
+        "unvar_handle",
+        &["Use unptr/unref", "test.cyz:"],
+    );
+}
+
+#[test]
 fn parser_reports_multiple_errors_in_one_run() {
     compile_err(
         "int32 a = ;\nint32 b = ;\nint32 main() { return 0; }\n",

@@ -26,7 +26,7 @@ to the compiler is the *main file*; other files are loaded with `include`.
   int8 int16 int32 int64 int128
   uint8 uint16 uint32 uint64 uint128
   float32 float64 bool string char void
-  arr ptr ref unptr unref as
+  arr ptr ref unptr unref unvar as
   return if else for true false
   ```
 
@@ -61,7 +61,14 @@ item           = include
                | export
                | variable-decl
                | function
+               | class-decl
                | statement ;
+
+class-decl     = "class" IDENT [ "(" ")" ] [ "extends" IDENT [ "(" ")" ] ]
+                 "{" { field-decl | constructor | method } "}" ;
+field-decl     = type IDENT [ ";" | "," ] ;
+constructor    = "init" "(" [ IDENT { "," IDENT } ] ")" block ;
+method         = "fn" IDENT "(" [ param { "," param } ] ")" [ "->" type ] block ;
 
 include        = "include" include-path ";" ;
 include-path   = ( IDENT | "." | "/" )+ ;
@@ -81,6 +88,7 @@ type           = "int8"  | "int16" | "int32" | "int64" | "int128"
                | "arr" "[" type "]"
                | "ptr" type
                | "ref" type
+               | "this"                      (* instance receiver *)
                | IDENT ;                     (* `int` is accepted as `int32` *)
 
 block          = "{" statement* "}" ;
@@ -95,7 +103,8 @@ statement      = variable-decl
                | ptr-decl
                | unptr
                | ref-decl
-               | unref ;
+               | unref
+               | unvar ;
 
 for-init       = variable-decl | expression ";" ;
 
@@ -103,6 +112,7 @@ ptr-decl       = "ptr" type IDENT "->" expression ";" ;
 unptr          = "unptr" type IDENT "->" expression ";" ;
 ref-decl       = "ref" type IDENT "->" expression ";" ;
 unref          = "unref" type IDENT "->" expression ";" ;
+unvar          = "unvar" type IDENT ";" ;
 
 expression     = assignment ;
 assignment     = logical-or [ ( "=" | "+=" | "-=" | "*=" | "/=" ) assignment ] ;
@@ -285,7 +295,8 @@ for (;;) {
 - `for (init; cond; post)`. Any clause may be omitted.
 - `cond`, when present, must be `bool`.
 - The init clause may be a declaration or an expression statement.
-- The loop body does not create a scope (see [§4.3](#43-scope-rules)).
+- The loop body is part of the loop's scope; the initializer does not escape it (see
+  [§4.3](#43-scope-rules)).
 - Data-flow facts after the loop are the intersection of the entry facts and the facts
   after one iteration, because the body may execute zero times.
 
@@ -299,6 +310,35 @@ for (;;) {
 
 A block introduces a scope. At scope exit, every pointer/reference declared in that scope
 must have been destroyed on every path that reaches the exit.
+
+### 5.6 Classes
+
+```cyz
+class Student extends Person() {
+  init(name, age, school) {
+    string this.name = name;
+    int8 this.age = age;
+    string this.school = school;
+  }
+  fn describe() { io.printf("{} {} {}\n", this.name, this.age, this.school); return 0; }
+}
+
+new Student -> s("Andy", 15, "Cyz High");
+s.describe();
+```
+
+- Fields are public by default. They are laid out as a C struct and can be read/written as
+  `instance.field` or `this.field` inside methods.
+- `class C()` and `class C` are equivalent. `class D extends B()` inherits `B`'s fields and
+  methods; inherited methods receive a cast view of the derived instance.
+- `init` parameter types are inferred from `type this.field = param;` declarations. One
+  constructor per class is supported; overloads are not.
+- Methods use `fn`; an omitted return type is inferred as `int32` if any path returns a value,
+  otherwise `void`. Methods receive `this` by value.
+- `new C -> x(args);` declares a local `x` of type `C` and calls `C`'s constructor.
+- Static members are not supported. Use top-level functions for class-independent behavior.
+- `unvar C x;` is the drop equivalent. There is no automatic destructor for heap-backed
+  fields.
 
 ---
 
@@ -605,7 +645,24 @@ unref int32 r -> x;
 - Handle parameters (`void f(ptr int32 q)`) are not required to be destroyed inside the
   callee.
 
-### 9.4 Lifetime and usage rules
+### 9.4 Variable release (`unvar`)
+
+```cyz
+string s = io.input();
+unvar string s;          // invalidates s and frees its owned storage
+```
+
+- `unvar` names a **local** variable and an exact type; globals and handles are rejected.
+- Every live pointer/reference whose target is that variable must be destroyed first with
+  `unptr`/`unref`.
+- A variable cannot be `unvar`red twice on the same path.
+- Reads, assignments, and new pointer/reference targets using a released variable are
+  compile errors.
+- Heap-backed strings and array data are freed immediately. Scalar variables only lose
+  their binding. Arrays assigned to another variable share storage, so `unvar` must only be
+  used when no other variable still aliases the value.
+
+### 9.5 Lifetime and usage rules
 
 The analyzer enforces these rules:
 
@@ -825,8 +882,9 @@ The following are **not** implemented and are not specified by the current langu
   `ptr`/`ref` declarations with `-> target` plus `unptr`/`unref` instead.
 - Overflow/underflow diagnostics for runtime arithmetic. Literal ranges are checked, but
   wrapping results at runtime are not reported.
-- Reclaiming heap storage for individual strings, interpolated results, and arrays. The
-  runtime uses process-lifetime arenas and frees them at exit instead.
+- Automatic reference counting for heap-backed values. `unvar` frees a value explicitly, but
+  arrays copied by assignment share storage, so the programmer must release only the last
+  alias. Internal arena allocations are still freed at process exit.
 - C symbol isolation for top-level names that are not in modules; a name colliding with a
   libc symbol (for example `log` or `printf`) can produce a C compiler error.
 - Debug information beyond C `#line` directives and the compiler's `-g -O0` output.

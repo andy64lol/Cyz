@@ -31,6 +31,16 @@ pub struct ClassDecl {
     pub base: Option<String>,
     pub fields: Vec<Field>,
     pub methods: Vec<Function>,
+    pub constructor: Option<Constructor>,
+    pub span: Span,
+}
+
+/// An `init(...)` constructor. Parameter types are inferred from field
+/// declarations such as `string this.name = name;`.
+#[derive(Debug, Clone)]
+pub struct Constructor {
+    pub params: Vec<(Type, String, Span)>,
+    pub body: Vec<Stmt>,
     pub span: Span,
 }
 
@@ -178,6 +188,10 @@ pub enum Type {
 #[derive(Debug, Clone)]
 pub enum Stmt {
     VarDecl(VarDecl),
+    /// `type this.field = expr;` inside a constructor.
+    FieldDecl { ty: Type, name: String, init: Option<Expr>, span: Span },
+    /// `new Class -> name(args);`
+    New { class_name: String, name: String, args: Vec<Expr>, span: Span },
     Expr(Expr),
     Return(Option<Expr>, Span),
     If { cond: Expr, then_body: Vec<Stmt>, else_body: Option<Vec<Stmt>>, span: Span },
@@ -193,6 +207,8 @@ pub enum Stmt {
     Unptr { ty: Type, name: String, target: Expr, span: Span },
     RefDecl { ty: Type, name: String, target: Expr, span: Span },
     Unref { ty: Type, name: String, target: Expr, span: Span },
+    /// Release a local variable and make it unusable afterwards.
+    Unvar { ty: Type, name: String, span: Span },
     Match { scrutinee: Expr, arms: Vec<MatchArm>, span: Span },
     Try { body: Vec<Stmt>, catch_name: String, catch_body: Vec<Stmt>, span: Span },
     Throw(Expr, Span),
@@ -230,6 +246,7 @@ impl Stmt {
     pub fn span(&self) -> Span {
         match self {
             Stmt::VarDecl(v) => v.span,
+            Stmt::FieldDecl { span, .. } | Stmt::New { span, .. } => *span,
             Stmt::Expr(e) => e.span,
             Stmt::Return(_, s) => *s,
             Stmt::If { span, .. } => *span,
@@ -244,6 +261,7 @@ impl Stmt {
             Stmt::Unptr { span, .. } => *span,
             Stmt::RefDecl { span, .. } => *span,
             Stmt::Unref { span, .. } => *span,
+            Stmt::Unvar { span, .. } => *span,
             Stmt::Match { span, .. } => *span,
             Stmt::Try { span, .. } => *span,
             Stmt::Throw(_, s) => *s,
@@ -294,6 +312,8 @@ pub enum ExprKind {
     EnumVariantCtor(String, String, Vec<Expr>),
     /// `super` reference in a method.
     Super,
+    /// `this` inside a class constructor or method.
+    This,
     /// Tuple literal `(a, b, ...)`.
     Tuple(Vec<Expr>),
     /// Tuple field access `t.N`.

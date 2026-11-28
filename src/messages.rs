@@ -145,6 +145,12 @@ pub mod keys {
     pub const SEMA_SHADOWED_GLOBAL: &str = "sema.shadowed_global";
     pub const SEMA_RAW_PRINTF_DEPRECATED: &str = "sema.raw_printf_deprecated";
     pub const SEMA_RAW_PRINTF_DEPRECATED_NOTE: &str = "sema.raw_printf_deprecated_note";
+    pub const SEMA_UNVAR_GLOBAL: &str = "sema.unvar_global";
+    pub const SEMA_UNVAR_HANDLE: &str = "sema.unvar_handle";
+    pub const SEMA_UNVAR_HAS_HANDLES: &str = "sema.unvar_has_handles";
+    pub const SEMA_UNVAR_TYPE_MISMATCH: &str = "sema.unvar_type_mismatch";
+    pub const SEMA_USE_AFTER_UNVAR: &str = "sema.use_after_unvar";
+    pub const SEMA_ALREADY_UNVARRED: &str = "sema.already_unvarred";
     pub const SEMA_ARRAY_ELEMENT_MIXED: &str = "sema.array_element_mixed";
     pub const SEMA_DESTROY_NOT_ALL_PATHS: &str = "sema.destroy_not_all_paths";
     pub const SEMA_PTR_REF_REDIRECT: &str = "sema.ptr_ref_redirect";
@@ -1580,5 +1586,54 @@ pub fn cli_add_usage() -> &'static str {
         "uso: cyz add <nombre> [--git <url> | --path <ruta> | --cargo <ruta>] [--branch <b>] [--tag <t>] [--rev <r>]"
     } else {
         "usage: cyz add <name> [--git <url> | --path <path> | --cargo <path>] [--branch <b>] [--tag <t>] [--rev <r>]"
+    }
+}
+
+
+pub fn sema_unvar_global(name: &str) -> String {
+    if es() {
+        format!("No se puede usar unvar en la variable global '{}'", name)
+    } else {
+        format!("Cannot unvar global variable '{}'", name)
+    }
+}
+
+pub fn sema_unvar_handle(name: &str) -> String {
+    if es() {
+        format!("Use unptr/unref para liberar '{}'", name)
+    } else {
+        format!("Use unptr/unref to release '{}'", name)
+    }
+}
+
+pub fn sema_unvar_has_handles(name: &str, handle: &str) -> String {
+    if es() {
+        format!("No se puede hacer unvar de '{}' mientras '{}' apunta a ella", name, handle)
+    } else {
+        format!("Cannot unvar '{}' while '{}' still points to it", name, handle)
+    }
+}
+
+pub fn sema_unvar_type_mismatch(name: &str, expected: &str, got: &str) -> String {
+    if es() {
+        format!("unvar de '{}': se esperaba {}, se obtuvo {}", name, expected, got)
+    } else {
+        format!("unvar of '{}': expected {}, got {}", name, expected, got)
+    }
+}
+
+pub fn sema_use_after_unvar(name: &str) -> String {
+    if es() {
+        format!("Variable '{}' ya fue liberada con unvar", name)
+    } else {
+        format!("Variable '{}' was already released with unvar", name)
+    }
+}
+
+pub fn sema_already_unvarred(name: &str) -> String {
+    if es() {
+        format!("'{}' ya fue liberada con unvar", name)
+    } else {
+        format!("'{}' was already unvarred", name)
     }
 }

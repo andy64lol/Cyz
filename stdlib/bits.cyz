@@ -1,0 +1,40 @@
+// Cyz standard library: bits (plain C backend)
+extern "C" {
+    int64 cyz_bits_and(int64 a, int64 b);
+}
+extern "C" {
+    int64 cyz_bits_or(int64 a, int64 b);
+}
+extern "C" {
+    int64 cyz_bits_xor(int64 a, int64 b);
+}
+extern "C" {
+    int64 cyz_bits_not(int64 a);
+}
+extern "C" {
+    uint64 cyz_bits_shl(uint64 v, int32 n);
+}
+extern "C" {
+    uint64 cyz_bits_shr(uint64 v, int32 n);
+}
+extern "C" {
+    int32 cyz_bits_popcount(uint64 v);
+}
+
+include bits.so;
+
+int64 bit_and(int64 a, int64 b) { return cyz_bits_and(a, b); }
+int64 bit_or(int64 a, int64 b) { return cyz_bits_or(a, b); }
+int64 bit_xor(int64 a, int64 b) { return cyz_bits_xor(a, b); }
+int64 bit_not(int64 a) { return cyz_bits_not(a); }
+uint64 shift_left(uint64 v, int32 n) { return cyz_bits_shl(v, n); }
+uint64 shift_right(uint64 v, int32 n) { return cyz_bits_shr(v, n); }
+int32 popcount(uint64 v) { return cyz_bits_popcount(v); }
+
+export bit_and;
+export bit_or;
+export bit_xor;
+export bit_not;
+export shift_left;
+export shift_right;
+export popcount;

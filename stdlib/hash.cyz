@@ -1,0 +1,15 @@
+// Cyz standard library: hash (Rust cdylib backend)
+extern "C" {
+    uint64 cyz_hash_fnv1a64(string s);
+}
+extern "C" {
+    uint64 cyz_hash_djb2(string s);
+}
+
+include hash.so;
+
+uint64 fnv1a64(string s) { return cyz_hash_fnv1a64(s); }
+uint64 djb2(string s) { return cyz_hash_djb2(s); }
+
+export fnv1a64;
+export djb2;

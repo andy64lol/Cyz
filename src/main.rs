@@ -260,36 +260,8 @@ fn compile(a: CompileArgs) {
 
     optimize::optimize(&mut program);
 
-    let base_dir = Path::new(input_path).parent().unwrap_or(Path::new("."));
-    let options = codegen::Options { include_dirs: a.include_dirs.clone(), debug: a.debug };
-    let (c_code, mut link_inputs) = match codegen::generate(&program, base_dir, input_path, &source, &options) {
-        Ok(x) => x,
-        Err(e) => {
-            eprintln!("{}", e);
-            std::process::exit(1);
-        }
-    };
-    for li in &a.link_inputs {
-        if !link_inputs.iter().any(|x| x == li) {
-            link_inputs.push(li.clone());
-        }
-    }
-
-    if a.emit_c {
-        let c_path = if a.output_explicit {
-            output.clone()
-        } else {
-            format!("{}.c", input_stem)
-        };
-        if let Err(e) = fs::write(&c_path, &c_code) {
-            eprintln!("{}", messages::cli_failed_write(&c_path, e));
-            std::process::exit(1);
-        }
-        println!("{}", messages::cli_wrote(&c_path));
-        return;
-    }
-
-    // Ensure core C++ backends are available and linked.
+    let mut link_inputs: Vec<PathBuf> = Vec::new();
+    // Ensure C/C++ stdlib backends exist before codegen resolves `include <name>.so`.
     let stdlib_dir = {
         let mut dirs: Vec<PathBuf> = Vec::new();
         if let Ok(cwd) = env::current_dir() { dirs.push(cwd.join("stdlib")); }
@@ -310,25 +282,38 @@ fn compile(a: CompileArgs) {
         if let Ok(entries) = std::fs::read_dir(dir) {
             for e in entries.flatten() {
                 let p = e.path();
-                // C++ backends
-                if p.extension().and_then(|x| x.to_str()) == Some("cpp") {
+                // C and C++ backends. Build to a temporary file and rename so
+                // concurrent compilers never link a partially written library.
+                let source_ext = p.extension().and_then(|x| x.to_str());
+                if source_ext == Some("cpp") || source_ext == Some("c") {
                     let so = p.with_extension(lib_ext);
                     if !so.exists() {
-                        let mut cmd = Command::new("c++");
-                        cmd.args([shared_flag, "-fPIC", "-O2", "-std=c++17"]);
-                        if cfg!(target_os = "macos") {
-                            cmd.args(["-undefined", "dynamic_lookup"]);
-                        }
+                        let mut cmd = if source_ext == Some("cpp") {
+                            let mut c = Command::new("c++");
+                            c.args([shared_flag, "-fPIC", "-O2", "-std=c++17"]);
+                            if cfg!(target_os = "macos") {
+                                c.args(["-undefined", "dynamic_lookup"]);
+                            }
+                            c
+                        } else {
+                            let mut c = Command::new("cc");
+                            c.args([shared_flag, "-fPIC", "-O2"]);
+                            c
+                        };
                         let stem = p.file_stem().and_then(|x| x.to_str()).unwrap_or("");
                         match stem {
                             "compress" => { cmd.arg("-lz"); }
                             "crypto" => { cmd.arg("-lcrypto"); }
                             "sqlite" => { cmd.arg("-lsqlite3"); }
-                            "net" => {}
                             "tui" => { cmd.arg("-lncurses"); }
                             _ => {}
                         }
-                        let _ = cmd.arg(&p).arg("-o").arg(&so).status();
+                        let tmp = p.with_extension(format!("{}.tmp", lib_ext));
+                        let built = cmd.arg(&p).arg("-o").arg(&tmp).status()
+                            .map(|status| status.success()).unwrap_or(false);
+                        if built {
+                            let _ = fs::rename(&tmp, &so);
+                        }
                     }
                     if so.exists() && !link_inputs.iter().any(|x| x == &so) {
                         link_inputs.push(so);
@@ -370,6 +355,40 @@ fn compile(a: CompileArgs) {
                 }
             }
         }
+    }
+
+    let base_dir = Path::new(input_path).parent().unwrap_or(Path::new("."));
+    let options = codegen::Options { include_dirs: a.include_dirs.clone(), debug: a.debug };
+    let (c_code, generated_inputs) = match codegen::generate(&program, base_dir, input_path, &source, &options) {
+        Ok(x) => x,
+        Err(e) => {
+            eprintln!("{}", e);
+            std::process::exit(1);
+        }
+    };
+    for li in generated_inputs {
+        if !link_inputs.iter().any(|x| x == &li) {
+            link_inputs.push(li);
+        }
+    }
+    for li in &a.link_inputs {
+        if !link_inputs.iter().any(|x| x == li) {
+            link_inputs.push(li.clone());
+        }
+    }
+
+    if a.emit_c {
+        let c_path = if a.output_explicit {
+            output.clone()
+        } else {
+            format!("{}.c", input_stem)
+        };
+        if let Err(e) = fs::write(&c_path, &c_code) {
+            eprintln!("{}", messages::cli_failed_write(&c_path, e));
+            std::process::exit(1);
+        }
+        println!("{}", messages::cli_wrote(&c_path));
+        return;
     }
 
     let c_path = format!("{}.c", output);

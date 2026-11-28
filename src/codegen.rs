@@ -112,6 +112,8 @@ struct Codegen {
     dyn_impls: Vec<(String, Type)>,
     class_bases: HashMap<String, String>,
     current_base: Option<Type>,
+    current_self: Option<Type>,
+    current_self_is_ptr: bool,
 }
 
 impl Codegen {
@@ -165,6 +167,8 @@ impl Codegen {
             dyn_impls: Vec::new(),
             class_bases: HashMap::new(),
             current_base: None,
+            current_self: None,
+            current_self_is_ptr: false,
         }
     }
 
@@ -308,11 +312,16 @@ impl Codegen {
     fn collect_types_in_stmts(&mut self, stmts: &[Stmt]) {
         for st in stmts {
             match st {
-                Stmt::VarDecl(v) => {
+            Stmt::VarDecl(v) => {
                     self.register_type(&v.ty);
                     if let Some(init) = &v.init { self.collect_types_in_expr(init); }
                 }
                 Stmt::Expr(e) | Stmt::Throw(e, _) => self.collect_types_in_expr(e),
+                Stmt::FieldDecl { ty, init, .. } => { self.register_type(ty); if let Some(e) = init { self.collect_types_in_expr(e); } }
+                Stmt::New { class_name, args, .. } => {
+                    self.register_type(&Type::Named(class_name.clone()));
+                    for a in args { self.collect_types_in_expr(a); }
+                }
                 Stmt::Return(e, _) => { if let Some(e) = e { self.collect_types_in_expr(e); } }
                 Stmt::If { cond, then_body, else_body, .. } => {
                     self.collect_types_in_expr(cond);
@@ -345,6 +354,7 @@ impl Codegen {
                     self.register_type(ty);
                     self.collect_types_in_expr(target);
                 }
+                Stmt::Unvar { ty, .. } => self.register_type(ty),
                 Stmt::Match { scrutinee, arms, .. } => {
                     self.collect_types_in_expr(scrutinee);
                     for a in arms {
@@ -364,7 +374,7 @@ impl Codegen {
 
     fn collect_types_in_expr(&mut self, e: &Expr) {
         match &e.kind {
-            ExprKind::Super => {}
+            ExprKind::Super | ExprKind::This => {}
             ExprKind::EnumVariantCtor(_, _, args) => {
                 for a in args { self.collect_types_in_expr(a); }
             }
@@ -687,6 +697,7 @@ impl Codegen {
                             }
                         }
                         for f in &c.fields {
+                            if fields.iter().any(|x| x.name == f.name) { continue; }
                             fields.push(f.clone());
                         }
                         let decl = StructDecl { name: c.name.clone(), generics: Vec::new(), fields, span: c.span };
@@ -720,6 +731,18 @@ impl Codegen {
                     span: c.span,
                 };
                 self.register_impl(&im);
+                if let Some(ctor) = &c.constructor {
+                    let owner = Type::Named(c.name.clone());
+                    let mut params = vec![(Type::Ptr(Box::new(owner.clone())), "self".to_string(), ctor.span)];
+                    params.extend(ctor.params.clone());
+                    let func = Function {
+                        generics: Vec::new(), ret_type: Type::Void,
+                        name: format!("cyz_{}__init", c.name),
+                        params, body: ctor.body.clone(), span: ctor.span,
+                        origin: None, is_async: false,
+                    };
+                    self.register_function(&func);
+                }
             }
         }
         for item in &program.items {
@@ -799,6 +822,18 @@ impl Codegen {
                     cur = d.parent().map(|p| p.to_path_buf());
                 }
             }
+        }
+        if cfg!(target_os = "macos") && name.ends_with(".so") {
+            let dylib_name = format!("{}.dylib", &name[..name.len() - 3]);
+            let mut merged = Vec::new();
+            for candidate in candidates {
+                let is_so = candidate.file_name().and_then(|x| x.to_str()) == Some(name);
+                merged.push(candidate.clone());
+                if is_so {
+                    merged.push(candidate.with_file_name(&dylib_name));
+                }
+            }
+            candidates = merged;
         }
         candidates.into_iter().find(|p| p.exists())
     }
@@ -1622,8 +1657,15 @@ impl Codegen {
         let saved_env = std::mem::replace(&mut self.current_env, env.clone());
         let saved_origin = self.current_origin.clone();
         let saved_base = self.current_base.clone();
+        let saved_self = self.current_self.clone();
+        let saved_self_ptr = self.current_self_is_ptr;
         if let Some(first) = f.params.first() {
             if first.1 == "self" {
+                self.current_self = Some(match &first.0 {
+                    Type::Ptr(inner) => (**inner).clone(),
+                    other => other.clone(),
+                });
+                self.current_self_is_ptr = matches!(first.0, Type::Ptr(_));
                 if let Type::Named(name) = &first.0 {
                     if let Some(base) = self.class_bases.get(name) {
                         self.current_base = Some(Type::Named(base.clone()));
@@ -1662,12 +1704,32 @@ impl Codegen {
         self.current_env = saved_env;
         self.current_origin = saved_origin;
         self.current_base = saved_base;
+        self.current_self = saved_self;
+        self.current_self_is_ptr = saved_self_ptr;
         Ok(s)
     }
 
     fn emit_stmt(&mut self, st: &Stmt, indent: usize) -> Result<String, String> {
         let pad = "  ".repeat(indent);
         Ok(match st {
+            Stmt::FieldDecl { name, init, .. } => {
+                let value = match init { Some(e) => self.emit_expr(e)?, None => "0".into() };
+                if self.current_self_is_ptr {
+                    format!("{}self->{} = {};\n", pad, name, value)
+                } else {
+                    format!("{}self.{} = {};\n", pad, name, value)
+                }
+            }
+            Stmt::New { class_name, name, args, .. } => {
+                let ty = Type::Named(class_name.clone());
+                if let Some(scope) = self.scopes.last_mut() {
+                    scope.insert(name.clone(), ty.clone());
+                }
+                let cty = self.cty(&ty);
+                let mut parts = Vec::new();
+                for a in args { parts.push(self.emit_expr(a)?); }
+                format!("{}{} {};\n{}cyz_{}__init(&{}, {});\n", pad, cty, name, pad, class_name, name, parts.join(", "))
+            }
             Stmt::VarDecl(v) => {
                 if v.is_global {
                     if self.global_stmt_names.contains(&v.name) {
@@ -1838,6 +1900,14 @@ impl Codegen {
                 format!("{}{}* {} = {};\n", pad, self.cty(&resolved), name, tgt)
             }
             Stmt::Unptr { name, .. } | Stmt::Unref { name, .. } => format!("{}{} = NULL;\n", pad, name),
+            Stmt::Unvar { ty, name, .. } => {
+                let resolved = self.resolve_type(ty);
+                match resolved {
+                    Type::String => format!("{}cyz_unvar_string(&{});\n", pad, name),
+                    Type::Array(_) => format!("{}cyz_unvar_array(&{});\n", pad, name),
+                    _ => String::new(),
+                }
+            }
             Stmt::RefDecl { ty, name, target, .. } => {
                 let resolved = self.resolve_type(ty);
                 if let Some(scope) = self.scopes.last_mut() {
@@ -2059,6 +2129,7 @@ impl Codegen {
                 _ => name.clone(),
             },
             ExprKind::Super => "self".into(),
+            ExprKind::This => if self.current_self_is_ptr { "(*self)".into() } else { "self".into() },
             ExprKind::Array(elems) => {
                 let parts: Result<Vec<_>, _> = elems.iter().map(|e| self.emit_expr(e)).collect();
                 let elem_ty = elems
@@ -2450,13 +2521,25 @@ impl Codegen {
                     return self.emit_array_method(obj, &inner, method, args);
                 }
                 if self.is_struct_like(&ot) || self.is_enum(&ot) {
-                    if let Some(c_name) = self.method_c_name(&ot, method)? {
+                    let mut resolved = self.method_c_name(&ot, method)?;
+                    let mut obj_s = if matches!(obj.kind, ExprKind::Super) {
+                        format!("(*( {} *)(&self))", self.cty(&ot))
+                    } else {
+                        self.emit_expr(obj)?
+                    };
+                    if resolved.is_none() {
+                        if let Type::Named(class_name) = self.resolve_type(&ot) {
+                            if let Some(base) = self.class_bases.get(&class_name).cloned() {
+                                let base_ty = Type::Named(base);
+                                if let Some(c_name) = self.method_c_name(&base_ty, method)? {
+                                    obj_s = format!("(*({}*)(&({})))", self.cty(&base_ty), obj_s);
+                                    resolved = Some(c_name);
+                                }
+                            }
+                        }
+                    }
+                    if let Some(c_name) = resolved {
                         let params = self.func_params.get(&c_name).cloned();
-                        let obj_s = if matches!(obj.kind, ExprKind::Super) {
-                            format!("(*( {} *)(&self))", self.cty(&ot))
-                        } else {
-                            self.emit_expr(obj)?
-                        };
                         let mut all = vec![obj_s];
                         all.extend(self.emit_args(args, params.as_ref().map(|p| p[1..].to_vec()).as_ref())?);
                         return Ok(format!("{}({})", c_name, all.join(", ")));
@@ -2831,6 +2914,7 @@ impl Codegen {
             ExprKind::Str(_) | ExprKind::InterpolatedString(_) => Some(Type::String),
             ExprKind::Char(_) => Some(Type::Char),
             ExprKind::Super => self.current_base.clone(),
+            ExprKind::This => self.current_self.clone(),
             ExprKind::Ident(name) => self.lookup(name).map(|t| match t {
                 Type::Ref(inner) | Type::Ptr(inner) => *inner,
                 other => other,
@@ -3569,13 +3653,44 @@ static void cyz_arena_reset(uint64_t id){
   while(cyz_arena && cyz_arena != c.block){ cyz_block* n = cyz_arena->next; free(cyz_arena); cyz_arena = n; }
   if(cyz_arena) cyz_arena->used = c.used;
 }
-static char* cyz_strdup(const char* s){ size_t n = strlen(s) + 1; char* p = (char*)cyz_alloc(n); memcpy(p, s, n); return p; }
+/* Individually owned allocations: strings and array data that `unvar` can free. */
+typedef struct cyz_owned { struct cyz_owned* next; void* p; } cyz_owned;
+static cyz_owned* cyz_owned_head = NULL;
+static int cyz_owned_registered = 0;
+static void cyz_owned_cleanup(void){ cyz_owned* o = cyz_owned_head; while(o){ cyz_owned* n = o->next; free(o->p); free(o); o = n; } cyz_owned_head = NULL; }
+static void* cyz_owned_alloc(size_t n){
+  void* p = malloc(n ? n : 1);
+  if(!p){ fputs("out of memory\n", stderr); exit(1); }
+  cyz_owned* o = (cyz_owned*)malloc(sizeof(cyz_owned));
+  if(!o){ free(p); fputs("out of memory\n", stderr); exit(1); }
+  o->p = p; o->next = cyz_owned_head; cyz_owned_head = o;
+  if(!cyz_owned_registered){ atexit(cyz_owned_cleanup); cyz_owned_registered = 1; }
+  return p;
+}
+static void cyz_owned_free(void* p){
+  cyz_owned** link = &cyz_owned_head;
+  while(*link){
+    if((*link)->p == p){ cyz_owned* o = *link; *link = o->next; free(o->p); free(o); return; }
+    link = &(*link)->next;
+  }
+}
+static void* cyz_owned_realloc(void* p, size_t n){
+  cyz_owned** link = &cyz_owned_head;
+  while(*link){
+    if((*link)->p == p){ void* q = realloc(p, n ? n : 1); if(!q){ fputs("out of memory\n", stderr); exit(1); } (*link)->p = q; return q; }
+    link = &(*link)->next;
+  }
+  return realloc(p, n);
+}
+static void cyz_unvar_string(const char** p){ if(p && *p){ cyz_owned_free((void*)*p); *p = NULL; } }
+
+static char* cyz_strdup(const char* s){ size_t n = strlen(s) + 1; char* p = (char*)cyz_owned_alloc(n); memcpy(p, s, n); return p; }
 static char* cyz_input(void){ char buf[4096]; if(!fgets(buf, sizeof(buf), stdin)) buf[0] = 0; size_t n = strlen(buf); if(n && buf[n-1] == '\n') buf[n-1] = 0; return cyz_strdup(buf); }
-static cyz_string cyz_format(const char* fmt, ...){ va_list ap; va_start(ap, fmt); va_list ap2; va_copy(ap2, ap); int n = vsnprintf(NULL, 0, fmt, ap); va_end(ap); if(n < 0){ va_end(ap2); return cyz_strdup(""); } char* buf = (char*)cyz_alloc((size_t)n + 1); vsnprintf(buf, (size_t)n + 1, fmt, ap2); va_end(ap2); return buf; }
+static cyz_string cyz_format(const char* fmt, ...){ va_list ap; va_start(ap, fmt); va_list ap2; va_copy(ap2, ap); int n = vsnprintf(NULL, 0, fmt, ap); va_end(ap); if(n < 0){ va_end(ap2); return cyz_strdup(""); } char* buf = (char*)cyz_owned_alloc((size_t)n + 1); vsnprintf(buf, (size_t)n + 1, fmt, ap2); va_end(ap2); return buf; }
 static cyz_string cyz_pad_str(cyz_string s, int width, char fill, char align){
   int n = s ? (int)strlen(s) : 0;
   if(n >= width) return s ? s : "";
-  char* out = (char*)cyz_alloc((size_t)width + 1);
+  char* out = (char*)cyz_owned_alloc((size_t)width + 1);
   int pad = width - n;
   if(align == '<'){ memcpy(out, s, (size_t)n); memset(out + n, fill, (size_t)pad); }
   else if(align == '^'){ int left = pad / 2; memset(out, fill, (size_t)left); memcpy(out + left, s, (size_t)n); memset(out + left + n, fill, (size_t)(pad - left)); }
@@ -3588,7 +3703,7 @@ static cyz_string cyz_format_bin(unsigned long long v, int width, int zero){
   if(v == 0){ tmp[n++] = '0'; }
   while(v && n < 64){ tmp[n++] = (char)('0' + (v & 1)); v >>= 1; }
   while(zero && n < width){ tmp[n++] = '0'; }
-  char* out = (char*)cyz_alloc((size_t)n + 1);
+  char* out = (char*)cyz_owned_alloc((size_t)n + 1);
   for(int i = 0; i < n; i++) out[i] = tmp[n - 1 - i];
   out[n] = 0;
   return out;

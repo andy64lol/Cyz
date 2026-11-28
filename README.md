@@ -6,7 +6,7 @@
 Cyz is a small, statically typed language that compiles `.cyz` source to C and then
 to a native executable via `cc`.
 
-→ **[Documentation](docs/README.md)** | **[Language reference](docs/language.md)** | **[Stdlib](docs/stdlib.md)**
+→ **[Documentation](docs/README.md)** | **[Language reference](docs/language.md)** | **[Stdlib](docs/stdlibs/README.md)**
 
 ## Quick start
 

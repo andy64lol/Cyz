@@ -214,3 +214,50 @@ fn raylib_module_compiles() {
         "include raylib.cyz;\nint main() { raylib.init_window(1, 1, \"test\"); int32 c = raylib.window_should_close(); raylib.close_window(); return c; }\n",
     );
 }
+
+#[test]
+fn text_module() {
+    run_module(
+        "text",
+        "include io;\ninclude text;\nint main() { io.printf(\"{} {} {} {} {}\\n\", text.trim(\"  hi  \"), text.upper(\"ab\"), text.replace(\"a-b\", \"-\", \"+\"), text.starts_with(\"abc\", \"ab\"), text.ends_with(\"abc\", \"bc\")); return 0; }\n",
+        "hi AB a+b 1 1",
+    );
+}
+
+#[test]
+fn fs_module() {
+    let dir = tmp_dir("fs");
+    let path = dir.join("created");
+    let source = format!(
+        "include io;\ninclude fs;\nint main() {{ int32 a = fs.mkdir(\"{}\"); int32 b = fs.exists(\"{}\"); int32 c = fs.remove(\"{}\"); io.printf(\"{{}} {{}} {{}}\\n\", a, b, c); return 0; }}\n",
+        path.display(), path.display(), path.display()
+    );
+    run_module("fs", &source, "1 1 1");
+}
+
+#[test]
+fn bits_module() {
+    run_module(
+        "bits",
+        "include io;\ninclude bits;\nint main() { io.printf(\"{} {} {} {}\\n\", bits.bit_and(12, 10), bits.bit_xor(12, 10), bits.popcount(7), bits.shift_left(1, 4)); return 0; }\n",
+        "8 6 3 16",
+    );
+}
+
+#[test]
+fn hash_module() {
+    run_module(
+        "hash",
+        "include io;\ninclude hash.cyz;\nint main() { io.printf(\"{} {}\\n\", hash.fnv1a64(\"hello\"), hash.djb2(\"hello\")); return 0; }\n",
+        "11831194018420276491 210714636441",
+    );
+}
+
+#[test]
+fn path_module() {
+    run_module(
+        "path",
+        "include io;\ninclude path.cyz;\nint main() { io.printf(\"{} {} {} {}\\n\", path.join(\"a\", \"b\"), path.filename(\"/tmp/x.txt\"), path.extension(\"/tmp/x.txt\"), path.parent(\"/tmp/x.txt\")); return 0; }\n",
+        "a/b x.txt txt /tmp",
+    );
+}

@@ -204,4 +204,4 @@ without the secret the sync job skips.
 - [Language overview](language.md)
 - [Specification](spec.md)
 - [Semantic rules](semantics.md)
-- [Standard library](stdlib.md)
+- [Standard library](stdlibs/README.md)

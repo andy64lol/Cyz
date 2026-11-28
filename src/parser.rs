@@ -16,6 +16,18 @@ impl std::fmt::Display for ParseError {
     }
 }
 
+fn infer_void_or_value(body: &[Stmt]) -> Type {
+    fn has_value(stmts: &[Stmt]) -> bool {
+        stmts.iter().any(|s| match s {
+            Stmt::Return(Some(_), _) => true,
+            Stmt::If { then_body, else_body, .. } => has_value(then_body) || else_body.as_ref().map(|b| has_value(b)).unwrap_or(false),
+            Stmt::For { body, .. } | Stmt::While { body, .. } | Stmt::DoWhile { body, .. } | Stmt::Forever { body, .. } | Stmt::Block(body, _) => has_value(body),
+            _ => false,
+        })
+    }
+    if has_value(body) { Type::Int32 } else { Type::Void }
+}
+
 pub struct Parser {
     toks: Vec<SpannedToken>,
     pos: usize,
@@ -133,6 +145,30 @@ impl Parser {
             TokenKind::LiteralKw => self.parse_literal_decl(),
             TokenKind::Macro => self.parse_macro_decl(),
             TokenKind::Async => self.parse_async_function(),
+            TokenKind::Fn => {
+                let start = self.bump().span;
+                let (name, name_span) = self.eat_ident()?;
+                let generics = self.parse_generics_opt();
+                self.expect(&TokenKind::LParen)?;
+                let mut params = Vec::new();
+                if !matches!(self.peek_kind(), TokenKind::RParen) {
+                    loop {
+                        let pty = self.parse_type()?;
+                        let (pname, pspan) = self.eat_ident()?;
+                        params.push((pty, pname, pspan));
+                        if matches!(self.peek_kind(), TokenKind::Comma) { self.bump(); } else { break; }
+                    }
+                }
+                self.expect(&TokenKind::RParen)?;
+                let explicit_ret = if self.eat_if(TokenKind::Arrow) { Some(self.parse_type()?) } else { None };
+                let body = self.parse_block()?;
+                let ret = explicit_ret.unwrap_or_else(|| infer_void_or_value(&body));
+                let end = body.last().map(|s| s.span()).unwrap_or(name_span);
+                Ok(Item::Function(Function {
+                    generics, ret_type: ret, name, params, body,
+                    span: start.merge(end), origin: None, is_async: false,
+                }))
+            }
             TokenKind::Global | TokenKind::Const => {
                 let vd = self.parse_var_decl(false)?;
                 self.expect(&TokenKind::Semi)?;
@@ -238,9 +274,16 @@ impl Parser {
     fn parse_class(&mut self) -> Result<Item, String> {
         let start = self.bump().span;
         let (name, _) = self.eat_ident()?;
+        // `class Person()` and `class Person` are both accepted.
+        if self.eat_if(TokenKind::LParen) {
+            self.expect(&TokenKind::RParen)?;
+        }
         let base = if matches!(self.peek_kind(), TokenKind::Extends) {
             self.bump();
             let (b, _) = self.eat_ident()?;
+            if self.eat_if(TokenKind::LParen) {
+                self.expect(&TokenKind::RParen)?;
+            }
             Some(b)
         } else {
             None
@@ -248,50 +291,79 @@ impl Parser {
         self.expect(&TokenKind::LBrace)?;
         let mut fields = Vec::new();
         let mut methods = Vec::new();
+        let mut constructor: Option<Constructor> = None;
         while !matches!(self.peek_kind(), TokenKind::RBrace | TokenKind::Eof) {
-            // Try method: type ident (
-            let save = self.pos;
-            if let Ok(ty) = self.parse_type() {
-                if let TokenKind::Ident(mname) = self.peek_kind().clone() {
-                    let mspan = self.peek().span;
-                    self.bump();
-                    if matches!(self.peek_kind(), TokenKind::LParen) {
-                        self.expect(&TokenKind::LParen)?;
-                        let mut params = Vec::new();
-                        if !matches!(self.peek_kind(), TokenKind::RParen) {
-                            loop {
-                                let pty = self.parse_type()?;
-                                let (pname, pspan) = self.eat_ident()?;
-                                params.push((pty, pname, pspan));
-                                if matches!(self.peek_kind(), TokenKind::Comma) { self.bump(); } else { break; }
-                            }
-                        }
-                        self.expect(&TokenKind::RParen)?;
-                        let body = self.parse_block()?;
-                        let end = body.last().map(|s| s.span()).unwrap_or(mspan);
-                        methods.push(Function {
-                            generics: Vec::new(),
-                            ret_type: ty,
-                            name: mname,
-                            params,
-                            body,
-                            span: mspan.merge(end),
-                            origin: None,
-                            is_async: false,
-                        });
-                        continue;
+            // Constructor: `init(name, age) { string this.name = name; ... }`
+            let is_init = matches!(self.peek_kind(), TokenKind::Ident(n) if n == "init")
+                && matches!(self.peek_nth(1), TokenKind::LParen);
+            if is_init {
+                if constructor.is_some() {
+                    return self.fail("Duplicate constructor 'init'");
+                }
+                let start = self.bump().span;
+                self.expect(&TokenKind::LParen)?;
+                let mut raw_params = Vec::new();
+                if !matches!(self.peek_kind(), TokenKind::RParen) {
+                    loop {
+                        let (pname, pspan) = self.eat_ident()?;
+                        raw_params.push((pname, pspan));
+                        if matches!(self.peek_kind(), TokenKind::Comma) { self.bump(); } else { break; }
                     }
                 }
+                let end_params = self.expect(&TokenKind::RParen)?.span;
+                let body = self.parse_block()?;
+                let mut inferred: HashMap<String, Type> = HashMap::new();
+                for stmt in &body {
+                    if let Stmt::FieldDecl { ty, init: Some(Expr { kind: ExprKind::Ident(param), .. }), .. } = stmt {
+                        inferred.insert(param.clone(), ty.clone());
+                    }
+                }
+                let params = raw_params
+                    .into_iter()
+                    .map(|(pname, pspan)| (inferred.get(&pname).cloned().unwrap_or(Type::Int32), pname, pspan))
+                    .collect();
+                for stmt in &body {
+                    if let Stmt::FieldDecl { ty, name: fname, span: fspan, .. } = stmt {
+                        fields.push(Field { ty: ty.clone(), name: fname.clone(), span: *fspan });
+                    }
+                }
+                let span = start.merge(end_params);
+                constructor = Some(Constructor { params, body, span });
+                continue;
             }
-            self.pos = save;
-            // field
+            // Method: `fn introduce() { ... }` or `fn get() -> int32 { ... }`
+            if matches!(self.peek_kind(), TokenKind::Fn) {
+                self.bump();
+                let (mname, mspan) = self.eat_ident()?;
+                self.expect(&TokenKind::LParen)?;
+                let mut params = Vec::new();
+                if !matches!(self.peek_kind(), TokenKind::RParen) {
+                    loop {
+                        let pty = self.parse_type()?;
+                        let (pname, pspan) = self.eat_ident()?;
+                        params.push((pty, pname, pspan));
+                        if matches!(self.peek_kind(), TokenKind::Comma) { self.bump(); } else { break; }
+                    }
+                }
+                self.expect(&TokenKind::RParen)?;
+                let explicit_ret = if self.eat_if(TokenKind::Arrow) { Some(self.parse_type()?) } else { None };
+                let body = self.parse_block()?;
+                let ret = explicit_ret.unwrap_or_else(|| infer_void_or_value(&body));
+                let end = body.last().map(|s| s.span()).unwrap_or(mspan);
+                methods.push(Function {
+                    generics: Vec::new(), ret_type: ret, name: mname, params, body,
+                    span: mspan.merge(end), origin: None, is_async: false,
+                });
+                continue;
+            }
+            // Explicit field: `string name;`
             let ty = self.parse_type()?;
             let (fname, fspan) = self.eat_ident()?;
             fields.push(Field { ty, name: fname, span: fspan });
             if !self.eat_if(TokenKind::Semi) { self.eat_if(TokenKind::Comma); }
         }
         let end = self.expect(&TokenKind::RBrace)?.span;
-        Ok(Item::Class(ClassDecl { name, base, fields, methods, span: start.merge(end) }))
+        Ok(Item::Class(ClassDecl { name, base, fields, methods, constructor, span: start.merge(end) }))
     }
 
     fn parse_struct(&mut self, is_union: bool) -> Result<Item, String> {
@@ -739,6 +811,23 @@ impl Parser {
             }
         }
         match self.peek_kind().clone() {
+            TokenKind::Ident(name) if name == "new" => {
+                let start = self.bump().span;
+                let (class_name, _) = self.eat_ident()?;
+                self.expect(&TokenKind::Arrow)?;
+                let (var_name, _) = self.eat_ident()?;
+                self.expect(&TokenKind::LParen)?;
+                let mut args = Vec::new();
+                if !matches!(self.peek_kind(), TokenKind::RParen) {
+                    loop {
+                        args.push(self.parse_expr()?);
+                        if matches!(self.peek_kind(), TokenKind::Comma) { self.bump(); } else { break; }
+                    }
+                }
+                let end = self.expect(&TokenKind::RParen)?.span;
+                self.expect(&TokenKind::Semi)?;
+                Ok(Stmt::New { class_name, name: var_name, args, span: start.merge(end) })
+            }
             TokenKind::Return => {
                 let start = self.bump().span;
                 if matches!(self.peek_kind(), TokenKind::Semi) { let end = self.bump().span; Ok(Stmt::Return(None, start.merge(end))) }
@@ -889,6 +978,13 @@ impl Parser {
                 let end = self.expect(&TokenKind::Semi)?.span;
                 Ok(Stmt::Unptr { ty, name, target, span: start.merge(end) })
             }
+            TokenKind::Unvar => {
+                let start = self.bump().span;
+                let ty = self.parse_type()?;
+                let (name, _) = self.eat_ident()?;
+                let end = self.expect(&TokenKind::Semi)?.span;
+                Ok(Stmt::Unvar { ty, name, span: start.merge(end) })
+            }
             TokenKind::Ref => {
                 // ref type name -> target; inside stmt. A ref type variable
                 // declaration can also begin with the `ref` keyword only via
@@ -926,6 +1022,10 @@ impl Parser {
                 Ok(Stmt::VarDecl(vd))
             }
             _ => {
+                // try `type this.field = expr;` inside a class constructor
+                if let Some(stmt) = self.try_parse_field_decl()? {
+                    return Ok(stmt);
+                }
                 // try var decl starting with type, else expr stmt
                 let save = self.pos;
                 if let Ok(vd) = self.try_parse_typed_vardecl_stmt() {
@@ -937,6 +1037,25 @@ impl Parser {
                 Ok(Stmt::Expr(e))
             }
         }
+    }
+
+    fn try_parse_field_decl(&mut self) -> Result<Option<Stmt>, String> {
+        let save = self.pos;
+        let start = self.peek().span;
+        let ty = match self.parse_type() {
+            Ok(t) => t,
+            Err(_) => { self.pos = save; return Ok(None); }
+        };
+        if !matches!(self.peek_kind(), TokenKind::Ident(n) if n == "this") || !matches!(self.peek_nth(1), TokenKind::Dot) {
+            self.pos = save;
+            return Ok(None);
+        }
+        self.bump(); // this
+        self.bump(); // .
+        let (name, _) = self.eat_ident()?;
+        let init = if self.eat_if(TokenKind::Eq) { Some(self.parse_expr()?) } else { None };
+        let end = self.expect(&TokenKind::Semi)?.span;
+        Ok(Some(Stmt::FieldDecl { ty, name, init, span: start.merge(end) }))
     }
 
     fn parse_match(&mut self) -> Result<Stmt, String> {
@@ -1305,6 +1424,9 @@ impl Parser {
             TokenKind::Char(c) => { let t = self.bump(); Ok(Expr::new(ExprKind::Char(c), t.span)) }
             TokenKind::Ident(s) => {
                 let t = self.bump();
+                if s == "this" {
+                    return Ok(Expr::new(ExprKind::This, t.span));
+                }
                 if matches!(self.peek_kind(), TokenKind::Bang) && matches!(self.peek_nth(1), TokenKind::LParen) {
                     self.bump(); // !
                     self.expect(&TokenKind::LParen)?;
@@ -1502,6 +1624,7 @@ fn subst_expr(e: &Expr, map: &HashMap<String, Expr>) -> Expr {
         ExprKind::TupleIndex(a, i) => ExprKind::TupleIndex(Box::new(subst_expr(a, map)), *i),
         ExprKind::EnumVariantCtor(en, vn, args) => ExprKind::EnumVariantCtor(en.clone(), vn.clone(), args.iter().map(|a| subst_expr(a, map)).collect()),
         ExprKind::Super => ExprKind::Super,
+        ExprKind::This => ExprKind::This,
     };
     Expr::new(kind, e.span)
 }
@@ -1559,6 +1682,17 @@ fn subst_stmt(s: &Stmt, map: &HashMap<String, Expr>) -> Stmt {
         },
         Stmt::Unptr { ty, name, target, span } => Stmt::Unptr {
             ty: ty.clone(), name: name.clone(), target: subst_expr(target, map), span: *span,
+        },
+        Stmt::Unvar { ty, name, span } => Stmt::Unvar {
+            ty: ty.clone(), name: name.clone(), span: *span,
+        },
+        Stmt::FieldDecl { ty, name, init, span } => Stmt::FieldDecl {
+            ty: ty.clone(), name: name.clone(),
+            init: init.as_ref().map(|e| subst_expr(e, map)), span: *span,
+        },
+        Stmt::New { class_name, name, args, span } => Stmt::New {
+            class_name: class_name.clone(), name: name.clone(),
+            args: args.iter().map(|a| subst_expr(a, map)).collect(), span: *span,
         },
         Stmt::RefDecl { ty, name, target, span } => Stmt::RefDecl {
             ty: ty.clone(), name: name.clone(), target: subst_expr(target, map), span: *span,

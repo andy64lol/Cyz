@@ -9,7 +9,7 @@ Documentation for the Cyz compiler and language as implemented in this repositor
 - [Specification](spec.md) — grammar, types, scoping, evaluation, limitations
 - [Compiler Usage](compiler.md) — CLI options, environment variables, output modes
 - [Semantic Rules](semantics.md) — typing, data flow, pointer/reference lifetimes, modules
-- [Standard Library](stdlib.md) — `io` module and the array runtime
+- [Standard Library](stdlibs/README.md) — one page per module, plus array and runtime notes
 
 ## Quick start
 

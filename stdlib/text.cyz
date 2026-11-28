@@ -1,0 +1,35 @@
+// Cyz standard library: text (C++ backend)
+extern "C" {
+    string cyz_text_trim(string s);
+}
+extern "C" {
+    string cyz_text_upper(string s);
+}
+extern "C" {
+    string cyz_text_lower(string s);
+}
+extern "C" {
+    string cyz_text_replace(string s, string from, string to);
+}
+extern "C" {
+    int32 cyz_text_starts_with(string s, string prefix);
+}
+extern "C" {
+    int32 cyz_text_ends_with(string s, string suffix);
+}
+
+include text.so;
+
+string trim(string s) { return cyz_text_trim(s); }
+string upper(string s) { return cyz_text_upper(s); }
+string lower(string s) { return cyz_text_lower(s); }
+string replace(string s, string from, string to) { return cyz_text_replace(s, from, to); }
+int32 starts_with(string s, string prefix) { return cyz_text_starts_with(s, prefix); }
+int32 ends_with(string s, string suffix) { return cyz_text_ends_with(s, suffix); }
+
+export trim;
+export upper;
+export lower;
+export replace;
+export starts_with;
+export ends_with;

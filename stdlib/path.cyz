@@ -1,0 +1,25 @@
+// Cyz standard library: path (Rust cdylib backend)
+extern "C" {
+    string cyz_path_join(string a, string b);
+}
+extern "C" {
+    string cyz_path_filename(string p);
+}
+extern "C" {
+    string cyz_path_extension(string p);
+}
+extern "C" {
+    string cyz_path_parent(string p);
+}
+
+include path.so;
+
+string join(string a, string b) { return cyz_path_join(a, b); }
+string filename(string p) { return cyz_path_filename(p); }
+string extension(string p) { return cyz_path_extension(p); }
+string parent(string p) { return cyz_path_parent(p); }
+
+export join;
+export filename;
+export extension;
+export parent;

@@ -486,6 +486,31 @@ fn cache_key_includes_build_flags() {
 }
 
 #[test]
+fn unvar_releases_values_and_invalidates_bindings() {
+    let bin = compile_ok(
+        r#"
+include io;
+int main() {
+    int32 i = 0;
+    while (i < 1000) {
+        string s = "temporary {i}";
+        unvar string s;
+        arr[int32] a = [1, 2, 3];
+        unvar arr[int32] a;
+        i += 1;
+    }
+    io.printf("{}\n", i);
+    return 0;
+}
+"#,
+        "unvar_release",
+    );
+    let out = run_binary(&bin, None);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "1000\n");
+}
+
+#[test]
 fn unsigned_128_bit_expressions_fold_and_run() {
     let bin = compile_ok(
         r#"
