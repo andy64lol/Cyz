@@ -2,6 +2,7 @@ mod ast;
 mod codegen;
 mod diagnostics;
 mod formatter;
+mod lsp;
 mod lexer;
 mod messages;
 mod optimize;
@@ -790,7 +791,7 @@ fn dependency_command(command: &str, args: &[String]) -> ! {
     std::process::exit(0);
 }
 
-fn compute_project_hash(dir: &Path) -> u64 {
+fn compute_project_hash(dir: &Path, cache_key: &str, extra_dirs: &[PathBuf]) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     let mut files: Vec<PathBuf> = Vec::new();
@@ -816,6 +817,23 @@ fn compute_project_hash(dir: &Path) -> u64 {
         p.hash(&mut hasher);
         if let Ok(b) = fs::read(&p) {
             b.hash(&mut hasher);
+        }
+    }
+    // Flags and toolchain changes must invalidate the cache even when sources
+    // are untouched, and local dependencies may live outside the project dir.
+    cache_key.as_bytes().hash(&mut hasher);
+    for extra in extra_dirs {
+        if !extra.exists() {
+            continue;
+        }
+        let mut dep_files = Vec::new();
+        walk(extra, &mut dep_files);
+        dep_files.sort();
+        for p in dep_files {
+            p.hash(&mut hasher);
+            if let Ok(b) = fs::read(&p) {
+                b.hash(&mut hasher);
+            }
         }
     }
     hasher.finish()
@@ -948,7 +966,17 @@ fn project_command(command: &str, args: &[String]) -> ! {
 
     let cache_dir = manifest.dir.join(".cyz").join("cache");
     let cache_file = cache_dir.join("build.hash");
-    let current_hash = compute_project_hash(&manifest.dir);
+    let cache_key = format!(
+        "{}|{}|{}|{}|{}|{}|{}",
+        VERSION,
+        command,
+        release,
+        debug,
+        emit_c,
+        cc.clone().unwrap_or_default(),
+        include_dirs.iter().map(|p| p.to_string_lossy().to_string()).collect::<Vec<_>>().join("|")
+    );
+    let current_hash = compute_project_hash(&manifest.dir, &cache_key, &include_dirs);
     let prev_hash = fs::read_to_string(&cache_file).ok();
     let output_exists = std::path::Path::new(&output_str).exists();
     if prev_hash.as_deref() == Some(&current_hash.to_string()) && output_exists {
@@ -1073,217 +1101,5 @@ fn run_lint(args: &[String]) {
 
 // Minimal JSON-RPC LSP over stdio.
 fn run_lsp() {
-    use std::io::{BufRead, Read};
-    let stdin = std::io::stdin();
-    let mut reader = stdin.lock();
-    let stdout = std::io::stdout();
-    let mut out = stdout.lock();
-    loop {
-        // read headers
-        let mut content_length: Option<usize> = None;
-        loop {
-            let mut line = String::new();
-            if reader.read_line(&mut line).unwrap_or(0) == 0 {
-                return;
-            }
-            if line == "\r\n" || line == "\n" {
-                break;
-            }
-            if let Some(rest) = line.trim_end_matches(['\r', '\n']).split_once(':') {
-                if rest.0.trim().eq_ignore_ascii_case("content-length") {
-                    content_length = rest.1.trim().parse().ok();
-                }
-            }
-        }
-        let Some(len) = content_length else { continue; };
-        let mut body = vec![0u8; len];
-        if reader.read_exact(&mut body).is_err() {
-            return;
-        }
-        let msg = String::from_utf8_lossy(&body).to_string();
-        // Extract method (minimal)
-        let method = extract_json_string(&msg, "method");
-        let id = extract_json_raw(&msg, "id");
-        match method.as_deref() {
-            Some("initialize") => {
-                let resp = format!(
-                    "{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":{{\"capabilities\":{{\"textDocumentSync\":1}}}}}}",
-                    id.clone().unwrap_or_else(|| "null".into())
-                );
-                write_lsp(&mut out, &resp);
-            }
-            Some("initialized") => {}
-            Some("shutdown") => {
-                let resp = format!("{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":null}}", id.clone().unwrap_or_else(|| "null".into()));
-                write_lsp(&mut out, &resp);
-            }
-            Some("exit") => return,
-            Some("textDocument/didOpen") | Some("textDocument/didChange") => {
-                let uri = extract_json_string(&msg, "uri").unwrap_or_default();
-                let text = if method.as_deref() == Some("textDocument/didChange") {
-                    // last content change
-                    extract_last_change_text(&msg)
-                } else {
-                    extract_json_string(&msg, "text").unwrap_or_default()
-                };
-                publish_diagnostics(&mut out, &uri, &text);
-            }
-            _ => {
-                if let Some(id) = id {
-                    let resp = format!("{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":null}}", id);
-                    write_lsp(&mut out, &resp);
-                }
-            }
-        }
-    }
-}
-
-fn write_lsp<W: std::io::Write>(out: &mut W, body: &str) {
-    let _ = write!(out, "Content-Length: {}\r\n\r\n{}", body.len(), body);
-    let _ = out.flush();
-}
-
-fn extract_json_string(msg: &str, key: &str) -> Option<String> {
-    let needle = format!("\"{}\"", key);
-    let idx = msg.find(&needle)?;
-    let rest = &msg[idx + needle.len()..];
-    let colon = rest.find(':')?;
-    let rest = rest[colon + 1..].trim_start();
-    if !rest.starts_with('"') {
-        return None;
-    }
-    let mut out = String::new();
-    let mut chars = rest[1..].chars();
-    while let Some(c) = chars.next() {
-        if c == '"' {
-            return Some(out);
-        }
-        if c == '\\' {
-            if let Some(next) = chars.next() {
-                match next {
-                    'n' => out.push('\n'),
-                    't' => out.push('\t'),
-                    'r' => out.push('\r'),
-                    '"' => out.push('"'),
-                    '\\' => out.push('\\'),
-                    _ => out.push(next),
-                }
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    None
-}
-
-fn extract_json_raw(msg: &str, key: &str) -> Option<String> {
-    let needle = format!("\"{}\"", key);
-    let idx = msg.find(&needle)?;
-    let rest = &msg[idx + needle.len()..];
-    let colon = rest.find(':')?;
-    let rest = rest[colon + 1..].trim_start();
-    // read until comma or }
-    let mut end = 0;
-    for (i, c) in rest.char_indices() {
-        if c == ',' || c == '}' || c == ']' {
-            end = i;
-            break;
-        }
-        end = i + c.len_utf8();
-    }
-    Some(rest[..end].trim().to_string())
-}
-
-fn extract_last_change_text(msg: &str) -> String {
-    let mut last = String::new();
-    let mut search = msg;
-    while let Some(idx) = search.find("\"text\"") {
-        if let Some(s) = extract_json_string(&search[idx..], "text") {
-            last = s;
-        }
-        search = &search[idx + 6..];
-    }
-    last
-}
-
-fn publish_diagnostics<W: std::io::Write>(out: &mut W, uri: &str, text: &str) {
-    // Run sema
-    let tokens = match lexer::lex(text) {
-        Ok(t) => t,
-        Err((msg, span)) => {
-            let sp = span.unwrap_or_default();
-            let (line, col) = diagnostics::line_col(text, sp.start);
-            let diag = format!(
-                "{{\"range\":{{\"start\":{{\"line\":{},\"character\":{}}},\"end\":{{\"line\":{},\"character\":{}}}}},\"severity\":1,\"message\":\"{}\"}}",
-                line.saturating_sub(1),
-                col.saturating_sub(1),
-                line.saturating_sub(1),
-                col.saturating_sub(1) + 1,
-                json_escape(&msg)
-            );
-            let body = format!(
-                "{{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{{\"uri\":\"{}\",\"diagnostics\":[{}]}}}}",
-                json_escape(uri),
-                diag
-            );
-            write_lsp(out, &body);
-            return;
-        }
-    };
-    let program = match parser::parse(&tokens) {
-        Ok(p) => p,
-        Err(e) => {
-            let (line, col) = diagnostics::line_col(text, e.span.start);
-            let diag = format!(
-                "{{\"range\":{{\"start\":{{\"line\":{},\"character\":{}}},\"end\":{{\"line\":{},\"character\":{}}}}},\"severity\":1,\"message\":\"{}\"}}",
-                line.saturating_sub(1), col.saturating_sub(1), line.saturating_sub(1), col.saturating_sub(1) + 1,
-                json_escape(&e.message)
-            );
-            let body = format!(
-                "{{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{{\"uri\":\"{}\",\"diagnostics\":[{}]}}}}",
-                json_escape(uri),
-                diag
-            );
-            write_lsp(out, &body);
-            return;
-        }
-    };
-    let include_dirs = Vec::new();
-    match sema::analyze(&program, uri, text, &include_dirs) {
-        Ok(()) => {
-            let body = format!(
-                "{{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{{\"uri\":\"{}\",\"diagnostics\":[]}}}}",
-                json_escape(uri)
-            );
-            write_lsp(out, &body);
-        }
-        Err(e) => {
-            let diag = format!(
-                "{{\"range\":{{\"start\":{{\"line\":0,\"character\":0}},\"end\":{{\"line\":0,\"character\":1}}}},\"severity\":1,\"message\":\"{}\"}}",
-                json_escape(&e)
-            );
-            let body = format!(
-                "{{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{{\"uri\":\"{}\",\"diagnostics\":[{}]}}}}",
-                json_escape(uri),
-                diag
-            );
-            write_lsp(out, &body);
-        }
-    }
-}
-
-fn json_escape(s: &str) -> String {
-    let mut out = String::new();
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            _ => out.push(c),
-        }
-    }
-    out
+    lsp::run();
 }

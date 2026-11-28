@@ -141,6 +141,10 @@ pub mod keys {
     pub const SEMA_INDEX_TYPE: &str = "sema.index_type";
     pub const SEMA_INDEX_NOT_INDEXABLE: &str = "sema.index_not_indexable";
     pub const SEMA_UNREACHABLE_CODE: &str = "sema.unreachable_code";
+    pub const SEMA_UNUSED_PARAMETER: &str = "sema.unused_parameter";
+    pub const SEMA_SHADOWED_GLOBAL: &str = "sema.shadowed_global";
+    pub const SEMA_RAW_PRINTF_DEPRECATED: &str = "sema.raw_printf_deprecated";
+    pub const SEMA_RAW_PRINTF_DEPRECATED_NOTE: &str = "sema.raw_printf_deprecated_note";
     pub const SEMA_ARRAY_ELEMENT_MIXED: &str = "sema.array_element_mixed";
     pub const SEMA_DESTROY_NOT_ALL_PATHS: &str = "sema.destroy_not_all_paths";
     pub const SEMA_PTR_REF_REDIRECT: &str = "sema.ptr_ref_redirect";
@@ -896,6 +900,38 @@ pub fn sema_unreachable_code() -> &'static str {
         "Código inalcanzable"
     } else {
         "Unreachable code"
+    }
+}
+
+pub fn sema_unused_parameter(name: &str) -> String {
+    if es() {
+        format!("Parámetro no usado '{}'", name)
+    } else {
+        format!("Unused parameter '{}'", name)
+    }
+}
+
+pub fn sema_shadowed_global(name: &str) -> String {
+    if es() {
+        format!("La declaración local '{}' oculta una variable global", name)
+    } else {
+        format!("Local declaration '{}' shadows a global", name)
+    }
+}
+
+pub fn sema_raw_printf_deprecated() -> &'static str {
+    if es() {
+        "io.printf con una cadena de formato C está obsoleto"
+    } else {
+        "io.printf with a C format string is deprecated"
+    }
+}
+
+pub fn sema_raw_printf_deprecated_note() -> &'static str {
+    if es() {
+        "Use cadenas interpoladas con marcadores {} en su lugar"
+    } else {
+        "Use interpolated strings with {} placeholders instead"
     }
 }
 

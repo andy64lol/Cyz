@@ -254,8 +254,13 @@ impl<'a> Analyzer<'a> {
         // unreachable, so check them before the reachability guard below.
         for name in &scope.order {
             let Some(sym) = scope.vars.get(name) else { continue; };
-            if matches!(sym.kind, SymKind::Var) && !sym.read && !name.starts_with('_') {
-                self.warn(sym.decl_span, crate::messages::sema_unused_variable(name));
+            if sym.read || name.starts_with('_') {
+                continue;
+            }
+            match sym.kind {
+                SymKind::Var => self.warn(sym.decl_span, crate::messages::sema_unused_variable(name)),
+                SymKind::Param => self.warn(sym.decl_span, crate::messages::sema_unused_parameter(name)),
+                _ => {}
             }
         }
         if !self.flow.reachable {
@@ -340,6 +345,10 @@ impl<'a> Analyzer<'a> {
     fn declare_local(&mut self, name: &str, ty: Type, is_const: bool, initialized: bool, span: Span, kind: SymKind) -> Option<usize> {
         let id = self.alloc_id();
         let must = matches!(kind, SymKind::Ptr { .. } | SymKind::Ref { .. });
+        let shadowed_global = self.globals.contains_key(name) && !name.starts_with('_');
+        if shadowed_global {
+            self.warn(span, crate::messages::sema_shadowed_global(name));
+        }
         let scope = self.scopes.last_mut()?;
         if scope.vars.contains_key(name) {
             self.errors.push(render_error(self.filename, self.source, Some(span), &crate::messages::sema_duplicate_scope(name), None));
@@ -2844,7 +2853,14 @@ impl<'a> Analyzer<'a> {
                     }
                 }
             }
-            ExprKind::Str(_) => {
+            ExprKind::Str(text) => {
+                if text.contains('%') {
+                    self.warn_note(
+                        span,
+                        crate::messages::sema_raw_printf_deprecated(),
+                        crate::messages::sema_raw_printf_deprecated_note(),
+                    );
+                }
                 if args.len() > 1 {
                     self.err(span, crate::messages::sema_printf_raw_args());
                 }

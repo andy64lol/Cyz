@@ -1,4 +1,4 @@
-## Next milestones (P0 complete, P1–P4 planned)
+## Next milestones (P0–P1 complete, P2–P4 planned)
 
 ### P0 — correctness and usability (complete)
 
@@ -12,16 +12,16 @@
       spacing/indentation; source spans preserve literal spellings. Idempotency and
       compile-after-format tests were added.
 
-### P1 — tooling
+### P1 — tooling (complete)
 
-- [ ] **LSP beyond bootstrap**: `cyz lsp` currently handles initialize, diagnostics on
-      open/change, and shutdown. Add completion, hover, go-to-definition, document symbols,
-      and matching `initialize` capabilities, plus a protocol-level test harness.
-- [ ] **Lint expansion**: add unused-parameter, unreachable-code, shadowed-global, and
-      deprecated-raw-`printf` warnings with severity levels and localized messages.
-- [ ] **Cache key completeness**: the incremental build hash covers source files but not
-      compiler flags, `--cc`, or dependency versions; include them so flag changes force a
-      rebuild.
+- [x] **LSP beyond bootstrap**: extracted `src/lsp.rs`; added completion, hover,
+      go-to-definition, document symbols, and advertised capabilities. Diagnostics now use
+      precise spans. Added a JSON-RPC protocol test harness (`tests/lsp.rs`).
+- [x] **Lint expansion**: added unused-parameter, shadowed-global, and deprecated raw
+      `printf` warnings (with localized messages and notes); unreachable-code warning was
+      already present and is covered by the analyzer.
+- [x] **Cache key completeness**: the incremental hash now includes compiler version,
+      command, flags, `--cc`, include/dependency directories, and their file contents.
 
 ### P2 — releases and packaging
 
@@ -194,7 +194,7 @@ intentionally not implemented:
 ## Verification (2026-11-28)
 
 All checklist items above were audited against the implementation. `cargo build --release`,
-`cargo test` (17 unit + 18 feature + 17 semantic tests), every `example/*.cyz`, every stdlib
+`cargo test` (17 unit + 20 feature + 3 LSP + 17 semantic tests), every `example/*.cyz`, every stdlib
 module, and `make bench` pass.
 
 Gaps found and fixed during the audit:

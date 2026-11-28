@@ -114,7 +114,19 @@ entry = "src/main.cyz"
 `src/main.cyz` is a minimal program that includes `io` and prints a greeting.
 
 Manifest-driven builds are available: `cyz build`, `cyz run`, and `cyz check` read
-`cyz.toml` (see `cyz new`).
+`cyz.toml` (see `cyz new`). The incremental cache key includes source files, dependency
+contents, compiler version, command, build flags, and `--cc`, so changing any of those forces a
+rebuild.
+
+`cyz fmt` formats a file (or the manifest entry) canonically from the AST and is idempotent.
+`cyz lint` reports non-fatal warnings such as unused variables/parameters, shadowed globals,
+unreachable code, and deprecated C-style `io.printf` format strings.
+
+`cyz lsp` runs a JSON-RPC language server over stdio. It publishes diagnostics on open/change
+and supports completion, hover, go-to-definition, and document symbols with matching
+`initialize` capabilities.
+
+Dependency commands: `cyz add`, `cyz remove`, `cyz fetch`, and `cyz update`.
 
 ## Compilation pipeline
 

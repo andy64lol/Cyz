@@ -444,6 +444,48 @@ int main() {
 }
 
 #[test]
+fn lint_reports_extended_warnings() {
+    let dir = tmp_dir("lint_warnings");
+    let file = write(
+        &dir,
+        "main.cyz",
+        "global int32 g = 1;\nint32 f(int32 unused) { int32 g = 5; return g; }\nint main() { return f(1); }\n",
+    );
+    let out = run(
+        &[file.to_str().unwrap(), "-o", dir.join("a.out").to_str().unwrap()],
+        &dir,
+    );
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("Unused parameter 'unused'"), "{}", stderr);
+    assert!(stderr.contains("shadows a global"), "{}", stderr);
+}
+
+#[test]
+fn cache_key_includes_build_flags() {
+    let dir = tmp_dir("cache_flags");
+    let project = dir.join("hello");
+    let out = run(&["new", project.to_str().unwrap()], &dir);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+
+    let first = run(&["build"], &project);
+    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    let cached = run(&["build"], &project);
+    assert!(String::from_utf8_lossy(&cached.stdout).contains("up to date"));
+
+    let debug = run(&["build", "--debug"], &project);
+    assert!(
+        !String::from_utf8_lossy(&debug.stdout).contains("up to date"),
+        "changing --debug must invalidate the cache"
+    );
+    let other_cc = run(&["build", "--cc", "cc"], &project);
+    assert!(
+        !String::from_utf8_lossy(&other_cc.stdout).contains("up to date"),
+        "changing --cc must invalidate the cache"
+    );
+}
+
+#[test]
 fn formatter_is_canonical_and_idempotent() {
     let dir = tmp_dir("formatter");
     let file = write(
