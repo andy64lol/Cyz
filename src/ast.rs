@@ -265,6 +265,8 @@ impl Expr {
 #[derive(Debug, Clone)]
 pub enum ExprKind {
     Int(i128),
+    /// Unsigned literal that does not fit in `i128` (only `uint128` range).
+    UInt(u128),
     Float(f64),
     Bool(bool),
     Str(String),

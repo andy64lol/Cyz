@@ -319,35 +319,38 @@ fn compile(a: CompileArgs) {
                         link_inputs.push(so);
                     }
                 }
-                // Rust crate backends (directory with Cargo.toml)
+                // Rust crate backends (directory with Cargo.toml). Only build and
+                // refresh the shared .so when it is missing: rebuilding it on every
+                // compile races with other compilers linking the same file.
                 if p.is_dir() && p.join("Cargo.toml").exists() {
                     let name = p.file_name().and_then(|x| x.to_str()).unwrap_or("");
-                    // try build
-                    let _ = Command::new("cargo")
-                        .args(["build", "--release"])
-                        .current_dir(&p)
-                        .status();
-                    // find produced cdylib
-                    let release_dir = p.join("target").join("release");
-                    let mut found: Option<PathBuf> = None;
-                    if let Ok(es) = std::fs::read_dir(&release_dir) {
-                        for e in es.flatten() {
-                            let fp = e.path();
-                            let fnm = fp.file_name().and_then(|x| x.to_str()).unwrap_or("");
-                            if fnm.starts_with("lib") && fnm.ends_with(".so") {
-                                found = Some(fp);
-                                break;
+                    let target_so = dir.join(format!("{}.so", name));
+                    if !target_so.exists() {
+                        let _ = Command::new("cargo")
+                            .args(["build", "--release"])
+                            .current_dir(&p)
+                            .status();
+                        let release_dir = p.join("target").join("release");
+                        let mut found: Option<PathBuf> = None;
+                        if let Ok(es) = std::fs::read_dir(&release_dir) {
+                            for e in es.flatten() {
+                                let fp = e.path();
+                                let fnm = fp.file_name().and_then(|x| x.to_str()).unwrap_or("");
+                                if fnm.starts_with("lib") && fnm.ends_with(".so") {
+                                    found = Some(fp);
+                                    break;
+                                }
+                            }
+                        }
+                        if let Some(so_path) = found {
+                            let tmp_so = dir.join(format!(".{}.so.tmp", name));
+                            if fs::copy(&so_path, &tmp_so).is_ok() {
+                                let _ = fs::rename(&tmp_so, &target_so);
                             }
                         }
                     }
-                    if let Some(so_path) = found {
-                        let target_so = dir.join(format!("{}.so", name));
-                        let _ = std::fs::copy(&so_path, &target_so);
-                        if target_so.exists() && !link_inputs.iter().any(|x| x == &target_so) {
-                            link_inputs.push(target_so);
-                        } else if !link_inputs.iter().any(|x| x == &so_path) {
-                            link_inputs.push(so_path);
-                        }
+                    if target_so.exists() && !link_inputs.iter().any(|x| x == &target_so) {
+                        link_inputs.push(target_so);
                     }
                 }
             }
@@ -951,6 +954,9 @@ fn project_command(command: &str, args: &[String]) -> ! {
     let output_exists = std::path::Path::new(&output_str).exists();
     if prev_hash.as_deref() == Some(&current_hash.to_string()) && output_exists {
         println!("{}", messages::cli_build_up_to_date());
+        if command == "run" {
+            run_output(&output_str);
+        }
         std::process::exit(0);
     }
 
@@ -971,17 +977,21 @@ fn project_command(command: &str, args: &[String]) -> ! {
     let _ = fs::create_dir_all(&cache_dir);
     let _ = fs::write(&cache_file, current_hash.to_string());
     if command == "run" {
-        println!("{}", messages::cli_running(&output_str));
-        let status = match Command::new(&output).status() {
-            Ok(s) => s,
-            Err(e) => {
-                eprintln!("{}", messages::cli_failed_run_cc(e));
-                std::process::exit(1);
-            }
-        };
-        std::process::exit(status.code().unwrap_or(1));
+        run_output(&output_str);
     }
     std::process::exit(0);
+}
+
+fn run_output(output_str: &str) -> ! {
+    println!("{}", messages::cli_running(output_str));
+    let status = match Command::new(output_str).status() {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("{}", messages::cli_failed_run_cc(e));
+            std::process::exit(1);
+        }
+    };
+    std::process::exit(status.code().unwrap_or(1));
 }
 
 fn run_fmt(args: &[String]) {

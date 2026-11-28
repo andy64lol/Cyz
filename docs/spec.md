@@ -394,7 +394,7 @@ Formatted representations:
 | `float32`, `float64` | decimal (`%f`; array printing uses `%g`) |
 | signed integers | decimal |
 | unsigned integers | unsigned decimal |
-| `int128` / `uint128` | truncated to 64-bit by the runtime formatter |
+| `int128` / `uint128` | full 128-bit decimal (via a runtime conversion helper) |
 | `arr[...]` | recursive `[a, b, c]` form |
 | `ptr` / `ref` | the target value (handles are transparent on read) |
 
@@ -472,8 +472,8 @@ uint8 bad = -1;         // error: cannot be negative for unsigned type Uint8
 int32 sum = 2 + 3 * 4;  // constant-folded by the compiler
 ```
 
-`uint128` values are checked against `i128::MAX` because the analyzer evaluates constant
-expressions with `i128`.
+Unsigned literals are range-checked against the target type. Values above `i128::MAX` are
+tracked as unsigned literals and require `uint128`; they cannot initialize signed types.
 
 ### 7.2 Float literals
 
@@ -547,9 +547,8 @@ recursively formatted list, for example `[1, 2, 3]` or `[[1, 2], [3, 4]]`.
 
 ### 8.6 Current limitations
 
-- Empty array literals always infer `arr[int32]`; there is no typed empty-literal syntax.
-- 128-bit array elements are printed through `long long`/`unsigned long long`, so large
-  values are truncated.
+- Empty array literals are typed by the declared element type, e.g. `arr[int32] a = [];`.
+- 128-bit array elements are printed with full precision through the runtime formatter.
 
 ---
 
@@ -822,23 +821,21 @@ All user-facing messages live in `src/messages.rs`. The active locale is selecte
 
 The following are **not** implemented and are not specified by the current language:
 
-- `struct`, `enum`, `union`, type aliases, generics, traits/interfaces.
-- Methods on user types; pattern matching; exceptions/error handling.
-- `while`, `break`, `continue`, `switch`, `do`, ternary.
-- Operator overloading; user-defined literals.
-- Modules beyond file inclusion: no package manager or manifest-driven build.
-- Module-qualified globals.
-- Array growth, slicing, concatenation, or destruction.
-- Pointer arithmetic or explicit address-of/dereference expressions.
-- Non-constant global initializers at C static-initialization time (hoisted into `main`).
-- Return-completeness checking for non-`void` functions.
-- Overflow/underflow diagnostics for runtime arithmetic.
-- Freeing heap memory allocated for strings and arrays.
-- Full 128-bit formatting.
-- C symbol isolation: top-level function names are emitted verbatim, so a name that
-  collides with a libc symbol (for example `log`, `printf`, or `main`) can produce a C
-  compiler error.
-- Debug symbol mapping beyond C `#line` directives.
+- Pointer arithmetic and explicit address-of (`&`) / dereference (`*`) expressions. Use
+  `ptr`/`ref` declarations with `-> target` plus `unptr`/`unref` instead.
+- Overflow/underflow diagnostics for runtime arithmetic. Literal ranges are checked, but
+  wrapping results at runtime are not reported.
+- Reclaiming heap storage for individual strings, interpolated results, and arrays. The
+  runtime uses process-lifetime arenas and frees them at exit instead.
+- C symbol isolation for top-level names that are not in modules; a name colliding with a
+  libc symbol (for example `log` or `printf`) can produce a C compiler error.
+- Debug information beyond C `#line` directives and the compiler's `-g -O0` output.
+
+Implemented extensions are documented in [Language overview](language.md) and include
+structs, unions, enums, type aliases, generics, traits/impls, methods, pattern matching,
+exception handling, richer control flow, operator overloading, user literals, the package
+manager and manifest builds, module-qualified globals, array growth/slicing,
+return-completeness checking, and full 128-bit formatting.
 
 Language extension proposals should update this document together with the parser,
 analyzer, code generator, and tests.

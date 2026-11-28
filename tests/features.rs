@@ -399,3 +399,63 @@ fn new_scaffolds_a_project() {
         .unwrap();
     assert!(out.status.success(), "scaffold failed: {}", String::from_utf8_lossy(&out.stderr));
 }
+
+#[test]
+fn match_guard_bindings_are_available_in_arm_body() {
+    let bin = compile_ok(
+        r#"
+include io;
+int main() {
+    int32 n = 5;
+    match (n) {
+        x if (x > 3) => { io.printf("big {}\n", x); }
+        _ => { io.printf("small\n"); }
+    }
+    return 0;
+}
+"#,
+        "match_guard",
+    );
+    let out = run_binary(&bin, None);
+    assert!(out.status.success(), "runtime failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "big 5\n");
+}
+
+#[test]
+fn uint128_literals_up_to_maximum_are_supported() {
+    let bin = compile_ok(
+        r#"
+include io;
+int main() {
+    uint128 max = 340282366920938463463374607431768211455;
+    int128 min = -170141183460469231731687303715884105728;
+    io.printf("{} {}\n", max, min);
+    return 0;
+}
+"#,
+        "uint128_max",
+    );
+    let out = run_binary(&bin, None);
+    assert!(out.status.success(), "runtime failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "340282366920938463463374607431768211455 -170141183460469231731687303715884105728\n"
+    );
+}
+
+#[test]
+fn run_command_runs_cached_projects() {
+    let dir = tmp_dir("run_cached");
+    let project = dir.join("hello");
+    let out = run(&["new", project.to_str().unwrap()], &dir);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    for _ in 0..2 {
+        let out = run(&["run"], &project);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains("Hello from hello!"),
+            "expected program output, got: {}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+    }
+}

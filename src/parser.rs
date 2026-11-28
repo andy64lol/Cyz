@@ -941,22 +941,29 @@ impl Parser {
             }
             TokenKind::Int(s) => {
                 let t = self.bump();
-                let v: i128 = s.parse().unwrap_or_else(|_| {
-                    if s == "170141183460469231731687303715884105728" { i128::MIN } else { 0 }
-                });
-                if v == 0 && s != "0" && s != "170141183460469231731687303715884105728" {
+                let kind = if let Ok(v) = s.parse::<i128>() {
+                    ExprKind::Int(v)
+                } else if let Ok(v) = s.parse::<u128>() {
+                    ExprKind::UInt(v)
+                } else {
                     return Err(crate::messages::parse_bad_int(&s));
-                }
-                Ok(Pattern::Literal(Expr::new(ExprKind::Int(v), t.span)))
+                };
+                Ok(Pattern::Literal(Expr::new(kind, t.span)))
             }
             TokenKind::Minus => {
                 let start = self.bump().span;
                 let t = self.bump();
                 let v: i128 = match t.kind {
-                    TokenKind::Int(s) => s.parse().map_err(|_| crate::messages::parse_bad_int(&s))?,
+                    TokenKind::Int(s) => {
+                        if s == "170141183460469231731687303715884105728" {
+                            i128::MIN
+                        } else {
+                            -s.parse::<i128>().map_err(|_| crate::messages::parse_bad_int(&s))?
+                        }
+                    }
                     other => return Err(crate::messages::parse_unexpected_token_expr(&format!("{:?}", other))),
                 };
-                Ok(Pattern::Literal(Expr::new(ExprKind::Int(-v), start.merge(t.span))))
+                Ok(Pattern::Literal(Expr::new(ExprKind::Int(v), start.merge(t.span))))
             }
             TokenKind::Float(s) => {
                 let t = self.bump();
@@ -1075,7 +1082,20 @@ impl Parser {
     }
     fn parse_unary(&mut self) -> Result<Expr, String> {
         match self.peek_kind() {
-            TokenKind::Minus => { let start = self.bump().span; let e = self.parse_unary()?; let sp = start.merge(e.span); Ok(Expr::new(ExprKind::Unary(UnOp::Neg, Box::new(e)), sp)) }
+            TokenKind::Minus => {
+                let start = self.bump().span;
+                // `-2^127` is the minimum int128 and its magnitude does not fit
+                // in i128, so fold it before the literal becomes a uint128.
+                if let TokenKind::Int(s) = self.peek_kind().clone() {
+                    if s == "170141183460469231731687303715884105728" {
+                        let t = self.bump();
+                        return Ok(Expr::new(ExprKind::Int(i128::MIN), start.merge(t.span)));
+                    }
+                }
+                let e = self.parse_unary()?;
+                let sp = start.merge(e.span);
+                Ok(Expr::new(ExprKind::Unary(UnOp::Neg, Box::new(e)), sp))
+            }
             TokenKind::Bang => { let start = self.bump().span; let e = self.parse_unary()?; let sp = start.merge(e.span); Ok(Expr::new(ExprKind::Unary(UnOp::Not, Box::new(e)), sp)) }
             _ => self.parse_postfix(),
         }
@@ -1182,20 +1202,14 @@ impl Parser {
         match self.peek_kind().clone() {
             TokenKind::Int(s) => {
                 let t = self.bump();
-                let v: i128 = s.parse().unwrap_or_else(|_| {
-                    // Allow the magnitude of i128::MIN (2^127) so that
-                    // `-170141183460469231731687303715884105728` can be
-                    // expressed; the unary minus then yields i128::MIN.
-                    if s == "170141183460469231731687303715884105728" {
-                        i128::MIN
-                    } else {
-                        0
-                    }
-                });
-                if v == 0 && s != "0" && s != "170141183460469231731687303715884105728" {
+                let base = if let Ok(v) = s.parse::<i128>() {
+                    Expr::new(ExprKind::Int(v), t.span)
+                } else if let Ok(v) = s.parse::<u128>() {
+                    // Magnitudes above i128::MAX are only representable as uint128.
+                    Expr::new(ExprKind::UInt(v), t.span)
+                } else {
                     return Err(crate::messages::parse_bad_int(&s));
-                }
-                let base = Expr::new(ExprKind::Int(v), t.span);
+                };
                 self.maybe_user_literal(base, t.span)
             }
             TokenKind::Float(s) => {
@@ -1354,6 +1368,7 @@ fn subst_expr(e: &Expr, map: &HashMap<String, Expr>) -> Expr {
             ExprKind::Ident(n.clone())
         }
         ExprKind::Int(v) => ExprKind::Int(*v),
+        ExprKind::UInt(v) => ExprKind::UInt(*v),
         ExprKind::Float(v) => ExprKind::Float(*v),
         ExprKind::Bool(v) => ExprKind::Bool(*v),
         ExprKind::Str(v) => ExprKind::Str(v.clone()),

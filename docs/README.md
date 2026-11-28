@@ -60,4 +60,5 @@ output, and project scaffolding).
 
 The language and compiler are under active development. See the
 [Limitations](spec.md#14-limitations) section for constructs that are parsed but not
-implemented, and [the TODO](../todo.md) for remaining work.
+implemented. All tracked work in [the TODO](../todo.md) is complete; the checklist records
+the decisions and features that were delivered.

@@ -411,7 +411,7 @@ impl Codegen {
                     if let InterpPart::Expr(ex, _) = p { self.collect_types_in_expr(ex); }
                 }
             }
-            ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Char(_) | ExprKind::Ident(_) => {}
+            ExprKind::Int(_) | ExprKind::UInt(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Char(_) | ExprKind::Ident(_) => {}
         }
     }
 
@@ -2044,6 +2044,7 @@ impl Codegen {
     fn emit_expr_env(&mut self, e: &Expr, _env: &HashMap<String, Type>) -> Result<String, String> {
         Ok(match &e.kind {
             ExprKind::Int(v) => emit_i128_literal(*v),
+            ExprKind::UInt(v) => emit_u128_literal(*v),
             ExprKind::Float(v) => {
                 let mut s = v.to_string();
                 if !s.contains('.') && !s.contains('e') && !s.contains("inf") && !s.contains("NaN") {
@@ -2814,6 +2815,7 @@ impl Codegen {
         }
         match &e.kind {
             ExprKind::Int(v) => Some(int_literal_type(*v)),
+            ExprKind::UInt(_) => Some(Type::Uint128),
             ExprKind::Float(_) => Some(Type::Float64),
             ExprKind::Bool(_) => Some(Type::Bool),
             ExprKind::Str(_) | ExprKind::InterpolatedString(_) => Some(Type::String),
@@ -3027,7 +3029,7 @@ fn mangle_type(t: &Type) -> String {
 
 fn is_const_init(e: &Expr) -> bool {
     match &e.kind {
-        ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Char(_) => true,
+        ExprKind::Int(_) | ExprKind::UInt(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Char(_) => true,
         ExprKind::Str(_) => true,
         ExprKind::Unary(UnOp::Neg, inner) => is_const_init(inner),
         ExprKind::Group(inner) => is_const_init(inner),
@@ -3069,6 +3071,13 @@ fn fold_int_unary(op: &UnOp, inner: &Expr) -> Option<i128> {
 fn fold_int(e: &Expr) -> Option<i128> {
     match &e.kind {
         ExprKind::Int(v) => Some(*v),
+        ExprKind::UInt(v) => {
+            if *v <= i128::MAX as u128 {
+                Some(*v as i128)
+            } else {
+                None
+            }
+        }
         ExprKind::Group(inner) => fold_int(inner),
         ExprKind::Unary(UnOp::Neg, inner) => fold_int(inner)?.checked_neg(),
         ExprKind::Binary(l, op, r) => fold_int_binary(l, op, r),
@@ -3643,5 +3652,18 @@ fn emit_i128_literal(v: i128) -> String {
     } else {
         format!("((__int128){})", unsigned)
     }
+}
+
+/// Emit an unsigned 128-bit literal that may exceed `i128::MAX`.
+fn emit_u128_literal(v: u128) -> String {
+    if v <= u64::MAX as u128 {
+        return format!("{}ULL", v);
+    }
+    let hi = (v >> 64) as u64;
+    let lo = (v & u64::MAX as u128) as u64;
+    format!(
+        "((((unsigned __int128){}ULL) << 64) | (unsigned __int128){}ULL)",
+        hi, lo
+    )
 }
 

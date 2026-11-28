@@ -241,8 +241,8 @@ See [Standard library](stdlib.md) for the runtime representation and printing.
 - Only functions listed in `export name;` are importable, as `module.name(...)`.
 - Non-exported functions are private to their module and are rewritten to namespaced C
   names internally.
-- File-scope `global` variables from included files are visible by plain name.
-- Module-qualified global access is not implemented.
+- File-scope `global` variables from included files are visible by plain name and as
+  `module.name` (reads and writes through the module-qualified name are supported).
 
 ## 11. Invalid pointer/reference operations
 

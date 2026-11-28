@@ -167,10 +167,19 @@ fn optimize_expr(e: &mut Expr) {
         }
         ExprKind::Unary(op, inner) => {
             optimize_expr(inner);
-            if let (UnOp::Neg, ExprKind::Int(v)) = (&*op, &inner.kind) {
-                if let Some(neg) = v.checked_neg() {
-                    e.kind = ExprKind::Int(neg);
+            let replacement = match (&*op, &inner.kind) {
+                (UnOp::Neg, ExprKind::Int(v)) => v.checked_neg().map(ExprKind::Int),
+                (UnOp::Neg, ExprKind::UInt(v)) if *v == (i128::MAX as u128) + 1 => {
+                    Some(ExprKind::Int(i128::MIN))
                 }
+                (UnOp::Neg, ExprKind::UInt(v)) => i128::try_from(*v)
+                    .ok()
+                    .and_then(|signed| signed.checked_neg())
+                    .map(ExprKind::Int),
+                _ => None,
+            };
+            if let Some(kind) = replacement {
+                e.kind = kind;
             }
         }
         ExprKind::Assign(l, r) => {

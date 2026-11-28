@@ -132,3 +132,21 @@ intentionally not implemented:
 - [x] **Benchmark harness** (`make bench`).
 - [x] **AUR / packaging** (PKGBUILD + release workflow).
 - [x] **Authenticode signing** for Windows binaries/installers (N/A: Windows support out of scope).
+
+## Verification (2026-11-28)
+
+All checklist items above were audited against the implementation. `cargo build --release`,
+`cargo test` (17 unit + 17 feature + 15 semantic tests), every `example/*.cyz`, every stdlib
+module, and `make bench` pass.
+
+Gaps found and fixed during the audit:
+
+- Match-guard pattern bindings were dropped by the definite-assignment merge, so using a
+  binding inside the arm body reported a false "used before assignment" error.
+- `cyz run` on an up-to-date project printed "Project is up to date." and never executed it.
+- Integer literals above `i128::MAX` could not be written even for `uint128`; literals now
+  cover the full `u128` range and are range-checked against the target type.
+- Every compile rebuilt and overwrote the shared `stdlib/raylib.so`, racing with concurrent
+  compilers linking it; it is now refreshed only when missing and replaced atomically.
+- `bench/fib.cyz` used ordinary locals inside a nested scope, which the language rejects;
+  it now uses globals like the fibonacci example so `make bench` works.

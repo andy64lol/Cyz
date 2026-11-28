@@ -426,6 +426,14 @@ impl<'a> Analyzer<'a> {
     }
 
     fn check_literal_range(&mut self, expected: &Type, expr: &Expr, span: Span) {
+        if let ExprKind::UInt(v) = &expr.kind {
+            if *v > i128::MAX as u128 {
+                if is_integer(expected) && !matches!(expected, Type::Uint128) {
+                    self.err(span, crate::messages::sema_int_literal_out_of_range(&v.to_string(), &format!("{:?}", expected)));
+                }
+                return;
+            }
+        }
         let Some(v) = self.const_int(expr) else { return; };
         if is_integer(expected) {
             if is_unsigned(expected) && v < 0 {
@@ -721,7 +729,7 @@ fn types_compatible(expected: &Type, got: &Type, got_expr: Option<&Expr>) -> boo
         return true;
     }
     if let Some(expr) = got_expr {
-        if is_integer(&e) && const_int_eval(expr).is_some() {
+        if is_integer(&e) && (const_int_eval(expr).is_some() || matches!(expr.kind, ExprKind::UInt(_))) {
             return true;
         }
         if matches!(e, Type::Float32 | Type::Float64) {
@@ -786,6 +794,13 @@ fn int_bounds(t: &Type) -> Option<(i128, i128)> {
 fn const_int_eval(e: &Expr) -> Option<i128> {
     match &e.kind {
         ExprKind::Int(v) => Some(*v),
+        ExprKind::UInt(v) => {
+            if *v <= i128::MAX as u128 {
+                Some(*v as i128)
+            } else {
+                None
+            }
+        }
         ExprKind::Char(c) => Some(*c as i128),
         ExprKind::Bool(b) => Some(if *b { 1 } else { 0 }),
         ExprKind::Group(inner) => const_int_eval(inner),
@@ -1871,6 +1886,16 @@ impl<'a> Analyzer<'a> {
                     self.check_type_eq(&Type::Bool, &t, guard.span, "match guard");
                 }
                 self.flow = Flow::merge(&self.flow, &input);
+                // Pattern bindings are initialized whenever the arm is entered,
+                // independently of the guard outcome, so restore them after the
+                // merge with the pre-match flow.
+                let binding_ids: Vec<usize> = bindings
+                    .iter()
+                    .filter_map(|name| self.lookup_var(name, arm.span).map(|sym| sym.id))
+                    .collect();
+                for id in binding_ids {
+                    self.flow.initialized.insert(id);
+                }
             }
             self.analyze_block_stmts(&arm.body);
             arm_flows.push(self.flow.clone());
@@ -2150,7 +2175,7 @@ impl<'a> Analyzer<'a> {
                     self.err(e.span, crate::messages::sema_undefined_var(name));
                 }
             }
-            ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Char(_) => {}
+            ExprKind::Int(_) | ExprKind::UInt(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Char(_) => {}
             ExprKind::Array(elems) => {
                 for el in elems {
                     self.check_expr(el);
@@ -2871,6 +2896,7 @@ impl<'a> Analyzer<'a> {
     fn infer_expr_type(&self, e: &Expr) -> Option<Type> {
         match &e.kind {
             ExprKind::Int(v) => Some(int_literal_type(*v)),
+            ExprKind::UInt(_) => Some(Type::Uint128),
             ExprKind::Float(_) => Some(Type::Float64),
             ExprKind::Bool(_) => Some(Type::Bool),
             ExprKind::Str(_) | ExprKind::InterpolatedString(_) => Some(Type::String),
