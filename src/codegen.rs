@@ -2280,6 +2280,9 @@ impl Codegen {
     }
 
     fn emit_binary(&mut self, l: &Expr, op: &BinOp, r: &Expr) -> Result<String, String> {
+        if let Some(v) = crate::optimize::fold_uint_binary(l, op, r) {
+            return Ok(emit_u128_literal(v));
+        }
         if let Some(v) = fold_int_binary(l, op, r) {
             return Ok(v.to_string());
         }
@@ -2399,6 +2402,14 @@ impl Codegen {
                     }
                     if m == "io" && method == "input" {
                         return Ok("cyz_io_input()".into());
+                    }
+                    if m == "arena" && method == "checkpoint" {
+                        return Ok("cyz_arena_checkpoint()".into());
+                    }
+                    if m == "arena" && method == "reset" {
+                        let mut a = Vec::new();
+                        for arg in args { a.push(self.emit_expr(arg)?); }
+                        return Ok(format!("cyz_arena_reset({})", a.first().cloned().unwrap_or_default()));
                     }
                     if let Some(c) = self.module_funcs.get(&format!("{}.{}", m, method)) {
                         let c = c.clone();
@@ -3540,6 +3551,23 @@ static void* cyz_alloc(size_t n){
   void* p = cyz_arena->data + cyz_arena->used;
   cyz_arena->used += n;
   return p;
+}
+/* Checkpoint/reset hooks let long-running programs reclaim arena storage at a
+   scope boundary instead of waiting for process exit. */
+typedef struct { cyz_block* block; size_t used; } cyz_checkpoint;
+static cyz_checkpoint cyz_checkpoints[256];
+static int cyz_checkpoint_count = 0;
+static uint64_t cyz_arena_checkpoint(void){
+  if(cyz_checkpoint_count >= 256) return UINT64_MAX;
+  cyz_checkpoint* c = &cyz_checkpoints[cyz_checkpoint_count];
+  c->block = cyz_arena; c->used = cyz_arena ? cyz_arena->used : 0;
+  return (uint64_t)cyz_checkpoint_count++;
+}
+static void cyz_arena_reset(uint64_t id){
+  if(id == UINT64_MAX || id >= (uint64_t)cyz_checkpoint_count) return;
+  cyz_checkpoint c = cyz_checkpoints[id];
+  while(cyz_arena && cyz_arena != c.block){ cyz_block* n = cyz_arena->next; free(cyz_arena); cyz_arena = n; }
+  if(cyz_arena) cyz_arena->used = c.used;
 }
 static char* cyz_strdup(const char* s){ size_t n = strlen(s) + 1; char* p = (char*)cyz_alloc(n); memcpy(p, s, n); return p; }
 static char* cyz_input(void){ char buf[4096]; if(!fgets(buf, sizeof(buf), stdin)) buf[0] = 0; size_t n = strlen(buf); if(n && buf[n-1] == '\n') buf[n-1] = 0; return cyz_strdup(buf); }

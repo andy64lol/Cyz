@@ -557,14 +557,18 @@ fn publish_diagnostics<W: Write>(out: &mut W, uri: &str, text: &str) {
             return;
         }
     };
-    let program = match parser::parse(&tokens) {
-        Ok(p) => p,
-        Err(e) => {
-            let item = diagnostic_item(text, e.span, 1, &e.message);
-            publish_plain(out, uri, &item);
-            return;
-        }
-    };
+    let parsed = parser::parse_all(&tokens);
+    if !parsed.errors.is_empty() {
+        let items = parsed
+            .errors
+            .iter()
+            .map(|e| diagnostic_item(text, e.span, 1, &e.message))
+            .collect::<Vec<_>>()
+            .join(",");
+        publish_plain(out, uri, &items);
+        return;
+    }
+    let program = parsed.program;
     match sema::analyze(&program, uri, text, &[]) {
         Ok(()) => publish_plain(out, uri, ""),
         Err(e) => {

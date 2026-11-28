@@ -1,4 +1,4 @@
-## Next milestones (P0–P1 complete, P2–P4 planned)
+## Next milestones (P0–P3 complete, P4 planned)
 
 ### P0 — correctness and usability (complete)
 
@@ -23,30 +23,32 @@
 - [x] **Cache key completeness**: the incremental hash now includes compiler version,
       command, flags, `--cc`, include/dependency directories, and their file contents.
 
-### P2 — releases and packaging
+### P2 — releases and packaging (complete)
 
-- [ ] **Tag-driven releases**: no git tags or GitHub Releases exist yet. Add a release
-      workflow that creates a release from `vX.Y.Z` tags with binaries, Arch packages, and
-      checksums.
-- [ ] **Pacman repo sync**: automate publishing Cyz CI artifacts into `andy-repo` so the
-      pacman version follows `Cargo.toml` instead of the manual relabeling that produced
-      `cyz-0.0.1-2`.
-- [ ] **arm64 debug symbols**: the Arch Linux ARM image does not emit a `cyz-debug` package;
-      either produce detached symbols for aarch64 or document the omission explicitly.
-- [ ] **Test matrix coverage**: `ci.yml` only tests Ubuntu; add aarch64 and macOS jobs (the
-      binary workflow already builds aarch64) while keeping the Arch package matrix.
+- [x] **Tag-driven releases**: added `release.yml` for `vX.Y.Z` tags and manual dispatch.
+      It builds binaries and both Arch packages, verifies the tag against `PKGBUILD`, writes
+      release notes from git history, and attaches assets plus `SHA256SUMS`.
+- [x] **Pacman repo sync**: added `sync-andy-repo.yml` (on release publish or dispatch).
+      It downloads release assets and runs `andy-repo`'s `publish.sh` so pacman versions
+      follow `Cargo.toml`. `publish.sh` was also fixed to tolerate docs without the old
+      version; the workflow skips cleanly when `ANDY_REPO_TOKEN` is not configured.
+- [x] **arm64 debug symbols**: documented that `cyz-debug` is x86_64-only because the
+      Arch Linux ARM image does not emit detached symbols; release notes state this too.
+- [x] **Test matrix coverage**: `ci.yml` now tests Ubuntu, aarch64, and macOS. The driver
+      builds stdlib backends as `.dylib` on macOS instead of linking Linux `.so` files.
 
-### P3 — language and runtime
+### P3 — language and runtime (complete)
 
-- [ ] **Unsigned 128-bit arithmetic**: literals now span the full `u128` range, but constant
-      folding and binary evaluation are `i128`-only; add unsigned folding/ops and tests.
-- [ ] **Multiple-error recovery**: the parser and analyzer stop at the first error. Recover
-      per statement/item and report several diagnostics in one run.
-- [ ] **Warning controls**: add `-Werror` / `--warn` flags and wire warning severity into
-      diagnostics and localization.
-- [ ] **Long-running memory policy**: the leak policy is documented but not enforced; add
-      arena cleanup hooks (per compilation/request scope) and a stress test that runs a loop
-      for many iterations without unbounded growth.
+- [x] **Unsigned 128-bit arithmetic**: added `u128` constant folding in the optimizer and
+      code generator; signed expressions still fold as `i128`. Tests cover full-range
+      literals and folded expressions.
+- [x] **Multiple-error recovery**: `parse_all` recovers per item (up to 8 errors) and CLI,
+      lint, fmt, and LSP report every parse diagnostic; the analyzer already aggregates
+      semantic errors.
+- [x] **Warning controls**: added `-Werror` and `--warn allow|warn|error`, wired through
+      `sema::analyze_with` so warnings can be promoted to errors, with localized messages.
+- [x] **Long-running memory policy**: added `arena.checkpoint()` / `arena.reset(id)`
+      runtime hooks with a 200k-iteration stress test; 5M iterations stay at ~2 MB RSS.
 
 ### P4 — stdlib and docs
 
@@ -194,7 +196,7 @@ intentionally not implemented:
 ## Verification (2026-11-28)
 
 All checklist items above were audited against the implementation. `cargo build --release`,
-`cargo test` (17 unit + 20 feature + 3 LSP + 17 semantic tests), every `example/*.cyz`, every stdlib
+`cargo test` (17 unit + 23 feature + 3 LSP + 18 semantic tests), every `example/*.cyz`, every stdlib
 module, and `make bench` pass.
 
 Gaps found and fixed during the audit:

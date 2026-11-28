@@ -181,6 +181,18 @@ example/main.cyz:12:5: error: Type mismatch in assignment: expected Int32, got I
 Add your own flags by wrapping the C compiler, for example `--cc 'cc -Wall'` is not
 supported as a single string; use `CYZ_CC` with a wrapper script if you need extra flags.
 
+## Platform notes
+
+Arch packages are produced for `x86_64` and `aarch64`. The `x86_64` image emits an additional
+`cyz-debug` package with detached symbols; the Arch Linux ARM image does not generate that
+package, so `cyz-debug` is **x86_64 only**. Release notes and package listings state this
+explicitly.
+
+Publishing a `vX.Y.Z` tag creates a GitHub Release with binaries, Arch packages, and
+`SHA256SUMS`. When the repository secret `ANDY_REPO_TOKEN` is configured with write access to
+`andy64lol/andy-repo`, the published release is also synced into that pacman repository;
+without the secret the sync job skips.
+
 ## Exit status
 
 - `0` on success.

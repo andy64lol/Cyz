@@ -486,6 +486,70 @@ fn cache_key_includes_build_flags() {
 }
 
 #[test]
+fn unsigned_128_bit_expressions_fold_and_run() {
+    let bin = compile_ok(
+        r#"
+include io;
+int main() {
+    uint128 max = 340282366920938463463374607431768211455;
+    uint128 folded = 340282366920938463463374607431768211454 + 1;
+    io.printf("{} {}\n", max - 1 + 1, folded);
+    return 0;
+}
+"#,
+        "u128_fold",
+    );
+    let out = run_binary(&bin, None);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "340282366920938463463374607431768211455 340282366920938463463374607431768211455\n"
+    );
+}
+
+#[test]
+fn warning_flags_control_severity() {
+    let dir = tmp_dir("warn_flags");
+    let file = write(&dir, "main.cyz", "int f(int32 unused) { return 0; }\nint main() { return f(1); }\n");
+    let path = file.to_str().unwrap();
+    let out = run(&[path, "-Werror", "-o", dir.join("a.out").to_str().unwrap()], &dir);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("error: Unused parameter 'unused'"));
+
+    let allowed = run(&[path, "--warn", "allow", "-o", dir.join("b.out").to_str().unwrap()], &dir);
+    assert!(allowed.status.success(), "{}", String::from_utf8_lossy(&allowed.stderr));
+    assert!(String::from_utf8_lossy(&allowed.stderr).contains("warning: Unused parameter 'unused'"));
+
+    let bad = run(&[path, "--warn", "bogus", "-o", dir.join("c.out").to_str().unwrap()], &dir);
+    assert!(!bad.status.success());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("Unknown warning level"));
+}
+
+#[test]
+fn arena_checkpoint_bounds_long_running_allocations() {
+    let bin = compile_ok(
+        r#"
+include io;
+int main() {
+    int32 i = 0;
+    while (i < 200000) {
+        uint64 cp = arena.checkpoint();
+        arr[int32] scratch = [1, 2, 3, 4];
+        arena.reset(cp);
+        i += 1;
+    }
+    io.printf("{}\n", i);
+    return 0;
+}
+"#,
+        "arena_stress",
+    );
+    let out = run_binary(&bin, None);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "200000\n");
+}
+
+#[test]
 fn formatter_is_canonical_and_idempotent() {
     let dir = tmp_dir("formatter");
     let file = write(

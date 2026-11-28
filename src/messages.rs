@@ -269,6 +269,22 @@ pub fn cli_unknown_option(opt: &str) -> String {
     }
 }
 
+pub fn cli_opt_warn() -> &'static str {
+    if es() {
+        "  -Werror        Tratar las advertencias como errores\n  --warn <nivel> allow | warn | error (por defecto: warn)"
+    } else {
+        "  -Werror        Treat warnings as errors\n  --warn <level> allow | warn | error (default: warn)"
+    }
+}
+
+pub fn cli_unknown_warn_level(level: &str) -> String {
+    if es() {
+        format!("Nivel de advertencia desconocido: {} (use allow, warn o error)", level)
+    } else {
+        format!("Unknown warning level: {} (use allow, warn, or error)", level)
+    }
+}
+
 pub fn cli_missing_arg(opt: &str) -> String {
     if es() {
         format!("Falta un argumento para la opción {}", opt)

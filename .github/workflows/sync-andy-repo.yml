@@ -1,0 +1,71 @@
+name: Sync pacman repository
+
+"on":
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to sync (for example v0.0.2)'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ANDY_REPO_TOKEN: ${{ secrets.ANDY_REPO_TOKEN }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for repository token
+        id: token
+        run: |
+          if [ -n "$ANDY_REPO_TOKEN" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "ANDY_REPO_TOKEN is not configured; skipping sync." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Download release assets
+        if: steps.token.outputs.available == 'true'
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" --repo "${{ github.repository }}" --dir assets --pattern '*'
+          ls -l assets
+
+      - name: Check out andy-repo
+        if: steps.token.outputs.available == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: andy64lol/andy-repo
+          path: andy-repo
+          token: ${{ secrets.ANDY_REPO_TOKEN }}
+
+      - name: Publish Cyz packages
+        if: steps.token.outputs.available == 'true'
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          cd andy-repo
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git remote set-url origin "https://x-access-token:${ANDY_REPO_TOKEN}@github.com/andy64lol/andy-repo.git"
+
+          shopt -s nullglob
+          cyz_archives=(../assets/cyz-${version}-*-x86_64.pkg.tar.* ../assets/cyz-${version}-*-aarch64.pkg.tar.*)
+          debug_archives=(../assets/cyz-debug-${version}-*-x86_64.pkg.tar.*)
+          if ((${#cyz_archives[@]} == 0)); then
+            echo "No cyz package archives found in the release" >&2
+            exit 1
+          fi
+
+          bash scripts/publish.sh "${cyz_archives[@]}"
+          if ((${#debug_archives[@]} > 0)); then
+            bash scripts/publish.sh "${debug_archives[@]}"
+          fi
+          echo "Published cyz $version to andy-repo; its CI rebuilds the pacman databases." >> "$GITHUB_STEP_SUMMARY"

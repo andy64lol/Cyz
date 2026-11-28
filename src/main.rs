@@ -28,6 +28,7 @@ struct CompileArgs {
     include_dirs: Vec<PathBuf>,
     link_inputs: Vec<PathBuf>,
     debug: bool,
+    warn_error: bool,
 }
 
 enum CommandLine {
@@ -106,6 +107,15 @@ fn parse_args(args: &[String]) -> Result<CommandLine, String> {
             "-c" => a.compile_only = true,
             "-shared" | "--shared" => a.shared = true,
             "--debug" => a.debug = true,
+            "-Werror" => a.warn_error = true,
+            "--warn" => {
+                let v = take_value(args, &mut i, inline_value, "--warn")?;
+                a.warn_error = match v.as_str() {
+                    "allow" | "warn" => false,
+                    "error" => true,
+                    other => return Err(messages::cli_unknown_warn_level(other)),
+                };
+            }
             "-o" => {
                 let v = take_value(args, &mut i, inline_value, "-o")?;
                 a.output = Some(v);
@@ -185,6 +195,7 @@ fn print_help() {
     println!("{}", messages::cli_opt_include());
     println!("{}", messages::cli_opt_lang());
     println!("{}", messages::cli_opt_debug());
+    println!("{}", messages::cli_opt_warn());
     println!("{}", messages::cli_opt_help());
     println!("{}", messages::cli_opt_version());
     println!();
@@ -211,7 +222,7 @@ fn compile(a: CompileArgs) {
             if cfg!(windows) {
                 format!("{}.dll", input_stem)
             } else {
-                format!("lib{}.so", input_stem)
+                format!("lib{}.{}", input_stem, if cfg!(target_os = "macos") { "dylib" } else { "so" })
             }
         } else if cfg!(windows) {
             format!("{}.exe", input_stem)
@@ -236,15 +247,13 @@ fn compile(a: CompileArgs) {
         }
     };
 
-    let mut program = match parser::parse(&tokens) {
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!("{}", diagnostics::render_error(input_path, &source, Some(e.span), &e.message, None));
-            std::process::exit(1);
-        }
-    };
+    let parsed = parser::parse_all(&tokens);
+    if !parsed.errors.is_empty() {
+        report_parse_errors(input_path, &source, parsed.errors);
+    }
+    let mut program = parsed.program;
 
-    if let Err(e) = sema::analyze(&program, input_path, &source, &a.include_dirs) {
+    if let Err(e) = sema::analyze_with(&program, input_path, &source, &a.include_dirs, a.warn_error) {
         eprintln!("{}", e);
         std::process::exit(1);
     }
@@ -295,16 +304,21 @@ fn compile(a: CompileArgs) {
         dirs.push(PathBuf::from("stdlib"));
         dirs.into_iter().find(|d| d.exists())
     };
+    let lib_ext = if cfg!(target_os = "macos") { "dylib" } else { "so" };
+    let shared_flag = if cfg!(target_os = "macos") { "-dynamiclib" } else { "-shared" };
     if let Some(dir) = &stdlib_dir {
         if let Ok(entries) = std::fs::read_dir(dir) {
             for e in entries.flatten() {
                 let p = e.path();
                 // C++ backends
                 if p.extension().and_then(|x| x.to_str()) == Some("cpp") {
-                    let so = p.with_extension("so");
+                    let so = p.with_extension(lib_ext);
                     if !so.exists() {
                         let mut cmd = Command::new("c++");
-                        cmd.args(["-shared", "-fPIC", "-O2", "-std=c++17"]);
+                        cmd.args([shared_flag, "-fPIC", "-O2", "-std=c++17"]);
+                        if cfg!(target_os = "macos") {
+                            cmd.args(["-undefined", "dynamic_lookup"]);
+                        }
                         let stem = p.file_stem().and_then(|x| x.to_str()).unwrap_or("");
                         match stem {
                             "compress" => { cmd.arg("-lz"); }
@@ -325,7 +339,7 @@ fn compile(a: CompileArgs) {
                 // compile races with other compilers linking the same file.
                 if p.is_dir() && p.join("Cargo.toml").exists() {
                     let name = p.file_name().and_then(|x| x.to_str()).unwrap_or("");
-                    let target_so = dir.join(format!("{}.so", name));
+                    let target_so = dir.join(format!("{}.{}", name, lib_ext));
                     if !target_so.exists() {
                         let _ = Command::new("cargo")
                             .args(["build", "--release"])
@@ -337,14 +351,14 @@ fn compile(a: CompileArgs) {
                             for e in es.flatten() {
                                 let fp = e.path();
                                 let fnm = fp.file_name().and_then(|x| x.to_str()).unwrap_or("");
-                                if fnm.starts_with("lib") && fnm.ends_with(".so") {
+                                if fnm.starts_with("lib") && (fnm.ends_with(".so") || fnm.ends_with(".dylib")) {
                                     found = Some(fp);
                                     break;
                                 }
                             }
                         }
                         if let Some(so_path) = found {
-                            let tmp_so = dir.join(format!(".{}.so.tmp", name));
+                            let tmp_so = dir.join(format!(".{}.{}.tmp", name, lib_ext));
                             if fs::copy(&so_path, &tmp_so).is_ok() {
                                 let _ = fs::rename(&tmp_so, &target_so);
                             }
@@ -379,7 +393,7 @@ fn compile(a: CompileArgs) {
     if a.compile_only {
         cmd.args(["-c", &c_path, "-o", &output]);
     } else if a.shared {
-        let mut args = vec!["-shared".to_string(), "-fPIC".to_string(), c_path.clone()];
+        let mut args = vec![shared_flag.to_string(), "-fPIC".to_string(), c_path.clone()];
         for li in &link_inputs {
             args.push(li.to_string_lossy().to_string());
             if let Some(parent) = li.parent() {
@@ -839,6 +853,19 @@ fn compute_project_hash(dir: &Path, cache_key: &str, extra_dirs: &[PathBuf]) -> 
     hasher.finish()
 }
 
+fn args_warn_error(args: &[String]) -> bool {
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        if arg == "-Werror" || arg == "--warn=error" {
+            return true;
+        }
+        if arg == "--warn" && it.next().map(|v| v == "error").unwrap_or(false) {
+            return true;
+        }
+    }
+    false
+}
+
 fn project_command(command: &str, args: &[String]) -> ! {
     if matches!(command, "add" | "remove" | "fetch" | "update") {
         dependency_command(command, args);
@@ -852,12 +879,13 @@ fn project_command(command: &str, args: &[String]) -> ! {
         std::process::exit(0);
     }
     if command == "lint" {
-        run_lint(args);
+        run_lint(args, args_warn_error(args));
         std::process::exit(0);
     }
     let mut release = false;
     let mut debug = false;
     let mut emit_c = false;
+    let mut warn_error = false;
     let mut cc: Option<String> = None;
     let mut include_dirs: Vec<PathBuf> = Vec::new();
     let mut i = 0;
@@ -871,6 +899,18 @@ fn project_command(command: &str, args: &[String]) -> ! {
             "--release" => release = true,
             "--debug" => debug = true,
             "--emit-c" => emit_c = true,
+            "-Werror" => warn_error = true,
+            "--warn" => {
+                let v = match take_value(args, &mut i, inline_value, "--warn") {
+                    Ok(v) => v,
+                    Err(e) => { eprintln!("{}", e); std::process::exit(1); }
+                };
+                warn_error = match v.as_str() {
+                    "allow" | "warn" => false,
+                    "error" => true,
+                    other => { eprintln!("{}", messages::cli_unknown_warn_level(other)); std::process::exit(1); }
+                };
+            }
             "--cc" => {
                 let v = match take_value(args, &mut i, inline_value, "--cc") {
                     Ok(v) => v,
@@ -937,14 +977,12 @@ fn project_command(command: &str, args: &[String]) -> ! {
                 std::process::exit(1);
             }
         };
-        let program = match parser::parse(&tokens) {
-            Ok(p) => p,
-            Err(e) => {
-                eprintln!("{}", diagnostics::render_error(&entry_str, &source, Some(e.span), &e.message, None));
-                std::process::exit(1);
-            }
-        };
-        if let Err(e) = sema::analyze(&program, &entry_str, &source, &include_dirs) {
+        let parsed = parser::parse_all(&tokens);
+        if !parsed.errors.is_empty() {
+            report_parse_errors(&entry_str, &source, parsed.errors);
+        }
+        let program = parsed.program;
+        if let Err(e) = sema::analyze_with(&program, &entry_str, &source, &include_dirs, warn_error) {
             eprintln!("{}", e);
             std::process::exit(1);
         }
@@ -967,12 +1005,13 @@ fn project_command(command: &str, args: &[String]) -> ! {
     let cache_dir = manifest.dir.join(".cyz").join("cache");
     let cache_file = cache_dir.join("build.hash");
     let cache_key = format!(
-        "{}|{}|{}|{}|{}|{}|{}",
+        "{}|{}|{}|{}|{}|{}|{}|{}",
         VERSION,
         command,
         release,
         debug,
         emit_c,
+        warn_error,
         cc.clone().unwrap_or_default(),
         include_dirs.iter().map(|p| p.to_string_lossy().to_string()).collect::<Vec<_>>().join("|")
     );
@@ -998,6 +1037,7 @@ fn project_command(command: &str, args: &[String]) -> ! {
         include_dirs,
         link_inputs: manifest.link_inputs.clone(),
         debug,
+        warn_error,
     };
     compile(compile_args);
 
@@ -1019,6 +1059,13 @@ fn run_output(output_str: &str) -> ! {
         }
     };
     std::process::exit(status.code().unwrap_or(1));
+}
+
+fn report_parse_errors(filename: &str, source: &str, errors: Vec<parser::ParseError>) -> ! {
+    for e in errors {
+        eprintln!("{}", diagnostics::render_error(filename, source, Some(e.span), &e.message, None));
+    }
+    std::process::exit(1);
 }
 
 fn run_fmt(args: &[String]) {
@@ -1045,13 +1092,11 @@ fn run_fmt(args: &[String]) {
             std::process::exit(1);
         }
     };
-    let program = match parser::parse(&tokens) {
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!("{}", diagnostics::render_error(&path, &source, Some(e.span), &e.message, None));
-            std::process::exit(1);
-        }
-    };
+    let parsed = parser::parse_all(&tokens);
+    if !parsed.errors.is_empty() {
+        report_parse_errors(&path, &source, parsed.errors);
+    }
+    let program = parsed.program;
     let out = formatter::format(&program, &source);
     if let Err(e) = fs::write(&path, &out) {
         eprintln!("{}", messages::cli_failed_write(&path, e));
@@ -1060,7 +1105,7 @@ fn run_fmt(args: &[String]) {
     println!("{}", messages::cli_wrote(&path));
 }
 
-fn run_lint(args: &[String]) {
+fn run_lint(args: &[String], warn_error: bool) {
     let path = args.first().cloned().unwrap_or_else(|| {
         find_manifest()
             .and_then(|p| parse_manifest(&p).ok())
@@ -1083,15 +1128,13 @@ fn run_lint(args: &[String]) {
             std::process::exit(1);
         }
     };
-    let program = match parser::parse(&tokens) {
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!("{}", diagnostics::render_error(&path, &source, Some(e.span), &e.message, None));
-            std::process::exit(1);
-        }
-    };
+    let parsed = parser::parse_all(&tokens);
+    if !parsed.errors.is_empty() {
+        report_parse_errors(&path, &source, parsed.errors);
+    }
+    let program = parsed.program;
     let include_dirs = Vec::new();
-    if let Err(e) = sema::analyze(&program, &path, &source, &include_dirs) {
+    if let Err(e) = sema::analyze_with(&program, &path, &source, &include_dirs, warn_error) {
         eprintln!("{}", e);
         std::process::exit(1);
     }

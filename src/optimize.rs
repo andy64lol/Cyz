@@ -159,7 +159,11 @@ fn optimize_expr(e: &mut Expr) {
         ExprKind::Binary(l, op, r) => {
             optimize_expr(l);
             optimize_expr(r);
-            if let Some(v) = fold(l, op, r) {
+            if let Some(v) = fold_uint_binary(l, op, r) {
+                let sp = e.span;
+                e.kind = ExprKind::UInt(v);
+                e.span = sp;
+            } else if let Some(v) = fold(l, op, r) {
                 let sp = e.span;
                 e.kind = ExprKind::Int(v);
                 e.span = sp;
@@ -226,6 +230,46 @@ fn fold(l: &Expr, op: &BinOp, r: &Expr) -> Option<i128> {
 fn int_value(e: &Expr) -> Option<i128> {
     match &e.kind {
         ExprKind::Int(v) => Some(*v),
+        ExprKind::UInt(v) => i128::try_from(*v).ok(),
+        _ => None,
+    }
+}
+
+/// True when an expression contains a literal that only fits in `uint128`.
+pub(crate) fn has_uint(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::UInt(_) => true,
+        ExprKind::Group(inner) | ExprKind::Cast(inner, _) | ExprKind::Unary(_, inner) => has_uint(inner),
+        ExprKind::Binary(l, _, r) => has_uint(l) || has_uint(r),
+        _ => false,
+    }
+}
+
+fn uint_value(e: &Expr) -> Option<u128> {
+    match &e.kind {
+        ExprKind::UInt(v) => Some(*v),
+        ExprKind::Int(v) if *v >= 0 => Some(*v as u128),
+        ExprKind::Group(inner) => uint_value(inner),
+        ExprKind::Cast(inner, Type::Uint128) => uint_value(inner),
+        ExprKind::Binary(l, op, r) => fold_uint_binary(l, op, r),
+        _ => None,
+    }
+}
+
+/// Fold arithmetic that involves a full-width unsigned literal. Signed
+/// expressions keep using `fold` so `3 - 5` still evaluates to `-2`.
+pub(crate) fn fold_uint_binary(l: &Expr, op: &BinOp, r: &Expr) -> Option<u128> {
+    if !has_uint(l) && !has_uint(r) {
+        return None;
+    }
+    let a = uint_value(l)?;
+    let b = uint_value(r)?;
+    match op {
+        BinOp::Add => a.checked_add(b),
+        BinOp::Sub => a.checked_sub(b),
+        BinOp::Mul => a.checked_mul(b),
+        BinOp::Div => if b == 0 { None } else { Some(a / b) },
+        BinOp::Mod => if b == 0 { None } else { Some(a % b) },
         _ => None,
     }
 }

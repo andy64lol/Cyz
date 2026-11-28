@@ -60,22 +60,64 @@ impl Parser {
     }
 }
 
-pub fn parse(toks: &[SpannedToken]) -> Result<Program, ParseError> {
+/// Result of parsing a whole file, including every recoverable error.
+pub struct ParseOutcome {
+    pub program: Program,
+    pub errors: Vec<ParseError>,
+}
+
+/// Parse all items, recovering after each failed item so callers can report
+/// more than one diagnostic per file.
+pub fn parse_all(toks: &[SpannedToken]) -> ParseOutcome {
     let mut p = Parser::new(toks.to_vec());
     let mut items = Vec::new();
+    let mut errors = Vec::new();
     while !matches!(p.peek_kind(), TokenKind::Eof) {
+        p.error = None;
         match p.parse_item() {
             Ok(item) => items.push(item),
             Err(_) => {
-                let (message, span) = p.error.unwrap_or_else(|| ("parse error".to_string(), toks.last().map(|t| t.span).unwrap_or_default()));
-                return Err(ParseError { message, span });
+                let (message, span) = p.error.take().unwrap_or_else(|| {
+                    ("parse error".to_string(), toks.last().map(|t| t.span).unwrap_or_default())
+                });
+                errors.push(ParseError { message, span });
+                p.recover();
+                if errors.len() >= 8 {
+                    break;
+                }
             }
         }
     }
-    Ok(Program { items })
+    ParseOutcome { program: Program { items }, errors }
+}
+
+pub fn parse(toks: &[SpannedToken]) -> Result<Program, ParseError> {
+    let outcome = parse_all(toks);
+    match outcome.errors.into_iter().next() {
+        Some(e) => Err(e),
+        None => Ok(outcome.program),
+    }
 }
 
 impl Parser {
+    /// Skip to the end of the failed item so parsing can continue.
+    fn recover(&mut self) {
+        let start = self.pos;
+        while !matches!(self.peek_kind(), TokenKind::Eof) {
+            match self.peek_kind() {
+                TokenKind::Semi | TokenKind::RBrace => {
+                    self.bump();
+                    return;
+                }
+                _ => {
+                    self.bump();
+                }
+            }
+        }
+        if self.pos == start {
+            self.bump();
+        }
+    }
     fn parse_item(&mut self) -> Result<Item, String> {
         match self.peek_kind() {
             TokenKind::Include => self.parse_include(),

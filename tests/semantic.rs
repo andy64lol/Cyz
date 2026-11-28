@@ -43,6 +43,15 @@ fn compile_err(src: &str, name: &str, expected: &[&str]) {
 }
 
 #[test]
+fn parser_reports_multiple_errors_in_one_run() {
+    compile_err(
+        "int32 a = ;\nint32 b = ;\nint32 main() { return 0; }\n",
+        "multi_parse",
+        &["test.cyz:1:11:", "test.cyz:2:11:"],
+    );
+}
+
+#[test]
 fn parse_errors_report_offending_location() {
     // The failure is on line 2; older diagnostics pointed at the final token (line 3).
     compile_err(

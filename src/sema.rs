@@ -172,6 +172,7 @@ pub struct Analyzer<'a> {
     scopes: Vec<Scope>,
     errors: Vec<String>,
     warnings: Vec<String>,
+    warn_error: bool,
     current_ret: Option<Type>,
     current_self: Option<Type>,
     current_base: Option<Type>,
@@ -210,6 +211,7 @@ impl<'a> Analyzer<'a> {
             scopes: Vec::new(),
             errors: Vec::new(),
             warnings: Vec::new(),
+            warn_error: false,
             current_ret: None,
             current_self: None,
             current_base: None,
@@ -238,10 +240,22 @@ impl<'a> Analyzer<'a> {
         self.errors.push(render_error(self.filename, self.source, Some(span), &msg.into(), Some(&note.into())));
     }
     fn warn_note(&mut self, span: Span, msg: impl Into<String>, note: impl Into<String>) {
-        self.warnings.push(render_warning(self.filename, self.source, Some(span), &msg.into(), Some(&note.into())));
+        let (msg, note) = (msg.into(), note.into());
+        let rendered = if self.warn_error {
+            render_error(self.filename, self.source, Some(span), &msg, Some(&note))
+        } else {
+            render_warning(self.filename, self.source, Some(span), &msg, Some(&note))
+        };
+        if self.warn_error { self.errors.push(rendered); } else { self.warnings.push(rendered); }
     }
     fn warn(&mut self, span: Span, msg: impl Into<String>) {
-        self.warnings.push(render_warning(self.filename, self.source, Some(span), &msg.into(), None));
+        let msg = msg.into();
+        let rendered = if self.warn_error {
+            render_error(self.filename, self.source, Some(span), &msg, None)
+        } else {
+            render_warning(self.filename, self.source, Some(span), &msg, None)
+        };
+        if self.warn_error { self.errors.push(rendered); } else { self.warnings.push(rendered); }
     }
 
     fn push_scope(&mut self) {
@@ -2608,6 +2622,26 @@ impl<'a> Analyzer<'a> {
                         }
                         return;
                     }
+                    if m == "arena" && method == "checkpoint" {
+                        if !args.is_empty() {
+                            self.err(span, crate::messages::sema_func_arity("arena.checkpoint", 0, args.len()));
+                        }
+                        return;
+                    }
+                    if m == "arena" && method == "reset" {
+                        if args.len() != 1 {
+                            self.err(span, crate::messages::sema_func_arity("arena.reset", 1, args.len()));
+                        }
+                        for a in args {
+                            self.check_expr(a);
+                            if let Some(t) = self.infer_expr_type(a) {
+                                if !types_exact_eq(&Type::Uint64, &t) {
+                                    self.err(a.span, crate::messages::sema_type_mismatch("arena.reset", &type_name(&Type::Uint64), &type_name(&t)));
+                                }
+                            }
+                        }
+                        return;
+                    }
                     if self.module_names.contains(m) {
                         let key = format!("{}.{}", m, method);
                         if let Some(sig) = self.module_funcs.get(&key).cloned() {
@@ -2969,6 +3003,12 @@ impl<'a> Analyzer<'a> {
                             if m == "io" && method == "printf" {
                                 return Some(Type::Void);
                             }
+                            if m == "arena" && method == "checkpoint" {
+                                return Some(Type::Uint64);
+                            }
+                            if m == "arena" && method == "reset" {
+                                return Some(Type::Void);
+                            }
                             let key = format!("{}.{}", m, method);
                             if let Some(sig) = self.module_funcs.get(&key) {
                                 return Some(sig.ret.clone());
@@ -3066,8 +3106,15 @@ impl<'a> Analyzer<'a> {
 }
 
 pub fn analyze(program: &Program, filename: &str, source: &str, include_dirs: &[PathBuf]) -> Result<(), String> {
+    analyze_with(program, filename, source, include_dirs, false)
+}
+
+/// Analyze with warning severity control. With `warn_error`, warnings are
+/// rendered as errors and make the analysis fail.
+pub fn analyze_with(program: &Program, filename: &str, source: &str, include_dirs: &[PathBuf], warn_error: bool) -> Result<(), String> {
     let base_dir = Path::new(filename).parent().unwrap_or(Path::new(".")).to_path_buf();
     let mut a = Analyzer::new(filename, source, base_dir.clone(), include_dirs.to_vec());
+    a.warn_error = warn_error;
     a.load_includes(program, &base_dir);
     a.register_types(program);
     a.register_classes(program);
