@@ -23,6 +23,8 @@ jobs:
     container: ${{ matrix.container }}
     steps:
       - uses: actions/checkout@v4
+      - name: Disable pacman sandbox (containers block Landlock)
+        run: sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
       - name: Install dependencies
         run: |
           pacman -Syu --noconfirm
