@@ -7,7 +7,15 @@ name: Arch Package
 
 jobs:
   build-arch:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     container: archlinux:latest
     steps:
       - uses: actions/checkout@v4
@@ -15,15 +23,17 @@ jobs:
         run: |
           pacman -Syu --noconfirm
           pacman -S --noconfirm --needed base-devel rust cargo gcc
+      - name: Read package version
+        run: echo "PKGVER=$(sed -n 's/^pkgver=//p' PKGBUILD)" >> "$GITHUB_ENV"
       - name: Prepare source tarball
         run: |
-          mkdir -p /tmp/cyz-src/cyz-0.0.1
-          cp -a . /tmp/cyz-src/cyz-0.0.1/
+          mkdir -p /tmp/cyz-src/cyz-${PKGVER}
+          cp -a . /tmp/cyz-src/cyz-${PKGVER}/
           cd /tmp/cyz-src
-          tar czf cyz-0.0.1.tar.gz cyz-0.0.1
+          tar czf cyz-${PKGVER}.tar.gz cyz-${PKGVER}
       - name: Build package
         run: |
-          cp /tmp/cyz-src/cyz-0.0.1.tar.gz .
+          cp /tmp/cyz-src/cyz-${PKGVER}.tar.gz .
           # run as non-root build user
           useradd -m builder || true
           chown -R builder:builder .
@@ -31,5 +41,5 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: cyz-arch-package
+          name: cyz-arch-package-${{ matrix.arch }}
           path: ./*.pkg.tar.zst

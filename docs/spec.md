@@ -1,7 +1,7 @@
 # Cyz Language Specification
 
 This document describes the `.cyz` language **as implemented by the compiler in this
-repository** (version `0.0.1`). It is an implementation reference, not a promise about
+repository** (version `0.0.2`). It is an implementation reference, not a promise about
 future versions. Constructs that are parsed but not supported end-to-end are listed in
 [Limitations](#14-limitations).
 

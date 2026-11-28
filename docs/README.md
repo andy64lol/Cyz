@@ -1,7 +1,7 @@
 # Cyz Documentation
 
 Documentation for the Cyz compiler and language as implemented in this repository
-(version `0.0.1`).
+(version `0.0.2`).
 
 ## Contents
 

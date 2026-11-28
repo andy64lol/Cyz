@@ -439,8 +439,8 @@ fn create_project(name: &str) {
         std::process::exit(1);
     }
     let manifest = format!(
-        "[package]\nname = \"{}\"\nversion = \"0.0.1\"\nentry = \"src/main.cyz\"\n",
-        package_name
+        "[package]\nname = \"{}\"\nversion = \"{}\"\nentry = \"src/main.cyz\"\n",
+        package_name, VERSION
     );
     let main_cyz = format!(
         "include io;\n\nint main() {{\n    io.printf(\"Hello from {}!\\n\");\n    return 0;\n}}\n",

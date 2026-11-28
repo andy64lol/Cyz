@@ -107,7 +107,7 @@ cyz src/main.cyz -o hello
 ```toml
 [package]
 name = "<name>"
-version = "0.0.1"
+version = "0.0.2"
 entry = "src/main.cyz"
 ```
 
