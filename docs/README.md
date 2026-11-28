@@ -5,11 +5,41 @@ Documentation for the Cyz compiler and language as implemented in this repositor
 
 ## Contents
 
-- [Language Overview](language.md) — practical guide with examples
-- [Specification](spec.md) — grammar, types, scoping, evaluation, limitations
-- [Compiler Usage](compiler.md) — CLI options, environment variables, output modes
-- [Semantic Rules](semantics.md) — typing, data flow, pointer/reference lifetimes, modules
-- [Standard Library](stdlibs/README.md) — one page per module, plus array and runtime notes
+### Getting started
+
+- [Installation](install.md) — build, install, and runtime dependencies
+- [CLI reference](CLI.md) — options, output modes, environment variables
+- [Language overview](language.md) — practical guide and topic links
+- [Error list](errorlist.md) — compiler and runtime diagnostics
+- [Language server](language-server.md) — LSP capabilities and protocol
+
+### Language guides
+
+- [Types and variables](types.md)
+- [Functions](functions.md)
+- [Control flow](control-flow.md)
+- [Classes](classes.md) — constructors, methods, inheritance, feature decisions
+- [Pointers, arrays, and memory](memory.md) — `unvar`, arena checkpoints
+- [Modules and program structure](modules.md)
+- [Strings and interpolation](strings.md)
+- [Standard library](stdlib/README.md) — one page per module
+
+### Reference
+
+- [Specification](spec.md) — grammar, types, scoping, evaluation
+- [Semantic rules](semantics.md) — typing, data flow, pointer/reference lifetimes
+- [Limitations](limitations.md) — current gaps
+
+## Website
+
+The documentation site is generated from these Markdown files:
+
+```sh
+make docs          # or: python3 site/build.py
+```
+
+Generated HTML lands in `site/docs/`, with `site/search-index.json` for the in-page search.
+Open `site/index.html` locally or deploy `site/` as a static site.
 
 ## Quick start
 
@@ -31,19 +61,12 @@ cargo run -- example/main.cyz -o app
 ## Project layout
 
 ```text
-src/
-  lexer.rs        tokenization and spans
-  parser.rs       AST construction
-  ast.rs          AST definitions
-  sema.rs         name resolution, typing, data-flow analysis
-  codegen.rs      C emission and runtime helpers
-  diagnostics.rs  source locations and diagnostic rendering
-  messages.rs     localized message catalog (en, es)
-  main.rs         CLI driver
-stdlib/           standard modules (`io`)
-example/          conformance examples
-tests/            semantic and feature tests
-docs/             this documentation
+src/             compiler implementation (Rust)
+stdlib/          standard library wrappers and backends
+docs/            Markdown documentation (this directory)
+site/            generated static website
+example/         conformance examples
+tests/           unit, semantic, feature, LSP, stdlib, and class tests
 ```
 
 ## Testing
@@ -52,13 +75,11 @@ docs/             this documentation
 cargo test
 ```
 
-The suite covers lexer/parser/codegen unit tests, semantic diagnostics, and end-to-end
-feature tests (arrays, bounds checks, modules, include cycles, CLI, localization, debug
-output, and project scaffolding).
+The suite covers the lexer/parser/codegen unit tests plus semantic, feature, LSP, stdlib, and
+class conformance tests.
 
 ## Status
 
-The language and compiler are under active development. See the
-[Limitations](spec.md#14-limitations) section for constructs that are parsed but not
-implemented. All tracked work in [the TODO](../todo.md) is complete; the checklist records
-the decisions and features that were delivered.
+See [Limitations](limitations.md) for constructs that are not yet supported. All tracked work
+in [the TODO](../todo.md) is complete; the checklist records the decisions and features that
+were delivered.

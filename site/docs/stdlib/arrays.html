@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+    <meta name="theme-color" content="#4a90e2">
+    <title>Array runtime - Cyz</title>
+    <link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<header>
+    <div class="wrap header-inner">
+        <img class="logo" src="../../assets/cyz.svg" alt="Cyz logo" width="48" height="48">
+        <div class="header-text">
+            <h1><a href="../../index.html">Cyz</a></h1>
+            <p>Documentation</p>
+        </div>
+    </div>
+</header>
+
+<div class="layout">
+    <nav class="sidebar">
+<h3 class="sidebar-group-title">Overview</h3><ul class="sidebar-group">
+<li><a href="../index.html">README</a></li>
+</ul>
+<h3 class="sidebar-group-title">Getting started</h3><ul class="sidebar-group">
+<li><a href="../install.html">install</a></li>
+<li><a href="../CLI.html">CLI</a></li>
+<li><a href="../language.html">language</a></li>
+<li><a href="../errorlist.html">errorlist</a></li>
+<li><a href="../language-server.html">language-server</a></li>
+</ul>
+<h3 class="sidebar-group-title">Language guides</h3><ul class="sidebar-group">
+<li><a href="../types.html">types</a></li>
+<li><a href="../functions.html">functions</a></li>
+<li><a href="../control-flow.html">control-flow</a></li>
+<li><a href="../classes.html">classes</a></li>
+<li><a href="../memory.html">memory</a></li>
+<li><a href="../modules.html">modules</a></li>
+<li><a href="../strings.html">strings</a></li>
+</ul>
+<h3 class="sidebar-group-title">Reference</h3><ul class="sidebar-group">
+<li><a href="../spec.html">spec</a></li>
+<li><a href="../semantics.html">semantics</a></li>
+<li><a href="../limitations.html">limitations</a></li>
+</ul>
+<h3 class="sidebar-group-title">Standard Library</h3><ul class="sidebar-group">
+<li><a href="index.html">All modules</a></li>
+<li><a href="arrays.html" class="active">arrays</a></li>
+<li><a href="bits.html">bits</a></li>
+<li><a href="compress.html">compress</a></li>
+<li><a href="crypto.html">crypto</a></li>
+<li><a href="csv.html">csv</a></li>
+<li><a href="encoding.html">encoding</a></li>
+<li><a href="fileio.html">fileio</a></li>
+<li><a href="fs.html">fs</a></li>
+<li><a href="hash.html">hash</a></li>
+<li><a href="io.html">io</a></li>
+<li><a href="json.html">json</a></li>
+<li><a href="math.html">math</a></li>
+<li><a href="net.html">net</a></li>
+<li><a href="path.html">path</a></li>
+<li><a href="process.html">process</a></li>
+<li><a href="random.html">random</a></li>
+<li><a href="raylib.html">raylib</a></li>
+<li><a href="regex.html">regex</a></li>
+<li><a href="runtime.html">runtime</a></li>
+<li><a href="sqlite.html">sqlite</a></li>
+<li><a href="strings.html">strings</a></li>
+<li><a href="text.html">text</a></li>
+<li><a href="time.html">time</a></li>
+<li><a href="tui.html">tui</a></li>
+</ul>
+    </nav>
+    <main class="doc">
+        <div class="breadcrumb">
+            <a href="../../index.html">Home</a>
+            <a href="../../docs/stdlib/index.html">Standard Library</a>
+            <span>Array runtime</span>
+        </div>
+        <div class="search-bar" data-search-index="../../search-index.json" data-site-root="../../">
+            <label class="visually-hidden" for="docs-search">Search documentation</label>
+            <input id="docs-search" type="search" placeholder="Search documentation..." aria-label="Search documentation" autocomplete="off">
+            <div class="search-results" aria-live="polite"></div>
+        </div>
+<h1 id="array-runtime">Array runtime</h1>
+<p>Arrays are implemented by generated C helpers, not by a <code>.cyz</code> module. This section describes the observable behavior.</p>
+<h2 id="representation">Representation</h2>
+<pre><code>typedef struct {
+    void   *data;
+    size_t  len;
+    size_t  elem_size;
+    int32_t kind;
+} cyz_array;</code></pre>
+<ul>
+<li><code>data</code> points to heap storage allocated with <code>malloc</code>.</li>
+<li><code>len</code> is the number of elements, exposed as <code>.len</code> (<code>int32</code>).</li>
+<li><code>elem_size</code> is the size of one element.</li>
+<li><code>kind</code> identifies the element type for printing and nested arrays.</li>
+</ul>
+<h2 id="creation">Creation</h2>
+<p>Array literals are compiled to <code>cyz_make_array</code>, which allocates storage and copies the elements:</p>
+<pre><code>arr[int32] values = [10, 20, 30];
+arr[char] letters = [&#x27;a&#x27;, &#x27;b&#x27;];
+arr[arr[int32]] matrix = [[1, 2], [3, 4]];
+arr[int32] empty = [];</code></pre>
+<ul>
+<li>The element type is inferred from the first element.</li>
+<li>An empty literal is <code>arr[int32]</code>.</li>
+<li>Elements are evaluated left to right, then copied.</li>
+</ul>
+<h2 id="indexing-and-bounds">Indexing and bounds</h2>
+<pre><code>int32 first = values[0];
+values[1] = 42;</code></pre>
+<p>Every index goes through a bounds check:</p>
+<pre><code>cyz_index(array, index)</code></pre>
+<p>If <code>index &lt; 0</code> or <code>index &gt;= len</code>, the program prints:</p>
+<pre><code>Array index out of bounds</code></pre>
+<p>to stderr and exits with status <code>1</code>.</p>
+<h2 id="length">Length</h2>
+<pre><code>int32 n = values.len;</code></pre>
+<p><code>.len</code> has type <code>int32</code>. It reflects the descriptor's length and never changes because there is no growth API.</p>
+<h2 id="copy-and-aliasing">Copy and aliasing</h2>
+<pre><code>arr[int32] a = [1, 2];
+arr[int32] b = a;   // descriptor copy, shared storage
+b[0] = 99;
+io.printf(&quot;{}\n&quot;, a); // [99, 2]</code></pre>
+<p>Passing an array to a function also copies the descriptor and shares storage.</p>
+<h2 id="printing">Printing</h2>
+<p>Arrays are formatted recursively:</p>
+<pre><code>io.printf(&quot;{}\n&quot;, [1, 2, 3]);          // [1, 2, 3]
+io.printf(&quot;{}\n&quot;, [[1, 2], [3, 4]]);   // [[1, 2], [3, 4]]
+io.printf(&quot;{}\n&quot;, [&#x27;a&#x27;, &#x27;b&#x27;]);         // [a, b]</code></pre>
+<p>The runtime uses the <code>kind</code> tag to pick the correct element formatter. <code>int128</code> and <code>uint128</code> elements print through <code>long long</code>, so values outside the 64-bit range are truncated.</p>
+<h2 id="memory">Memory</h2>
+<p>Array data is heap-backed and owned. Use <code>unvar arr[T] name;</code> to release it when no other variable aliases the same storage; see <a href="runtime.html#memory">runtime memory</a> for details and for <code>arena.checkpoint()</code> / <code>arena.reset()</code> hooks for long-running loops. Strings produced by <code>io.input</code> and interpolated strings can be released with <code>unvar string name;</code> as well.</p>
+<p><a href="index.html">← Stdlib index</a></p>
+    </main>
+</div>
+
+<footer>
+    <a class="github" href="https://github.com/andy64lol/Cyz" aria-label="Cyz on GitHub" title="Cyz on GitHub"><svg role="img" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" /></svg></a>
+    <span>Cyz &middot; MIT License</span>
+</footer>
+
+<script src="../../search.js" defer></script>
+</body>
+</html>

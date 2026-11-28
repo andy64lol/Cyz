@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+    <meta name="theme-color" content="#4a90e2">
+    <title>Control Flow - Cyz</title>
+    <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header>
+    <div class="wrap header-inner">
+        <img class="logo" src="../assets/cyz.svg" alt="Cyz logo" width="48" height="48">
+        <div class="header-text">
+            <h1><a href="../index.html">Cyz</a></h1>
+            <p>Documentation</p>
+        </div>
+    </div>
+</header>
+
+<div class="layout">
+    <nav class="sidebar">
+<h3 class="sidebar-group-title">Overview</h3><ul class="sidebar-group">
+<li><a href="index.html">README</a></li>
+</ul>
+<h3 class="sidebar-group-title">Getting started</h3><ul class="sidebar-group">
+<li><a href="install.html">install</a></li>
+<li><a href="CLI.html">CLI</a></li>
+<li><a href="language.html">language</a></li>
+<li><a href="errorlist.html">errorlist</a></li>
+<li><a href="language-server.html">language-server</a></li>
+</ul>
+<h3 class="sidebar-group-title">Language guides</h3><ul class="sidebar-group">
+<li><a href="types.html">types</a></li>
+<li><a href="functions.html">functions</a></li>
+<li><a href="control-flow.html" class="active">control-flow</a></li>
+<li><a href="classes.html">classes</a></li>
+<li><a href="memory.html">memory</a></li>
+<li><a href="modules.html">modules</a></li>
+<li><a href="strings.html">strings</a></li>
+</ul>
+<h3 class="sidebar-group-title">Reference</h3><ul class="sidebar-group">
+<li><a href="spec.html">spec</a></li>
+<li><a href="semantics.html">semantics</a></li>
+<li><a href="limitations.html">limitations</a></li>
+</ul>
+<h3 class="sidebar-group-title">Standard Library</h3><ul class="sidebar-group">
+<li><a href="stdlib/index.html">All modules</a></li>
+<li><a href="stdlib/arrays.html">arrays</a></li>
+<li><a href="stdlib/bits.html">bits</a></li>
+<li><a href="stdlib/compress.html">compress</a></li>
+<li><a href="stdlib/crypto.html">crypto</a></li>
+<li><a href="stdlib/csv.html">csv</a></li>
+<li><a href="stdlib/encoding.html">encoding</a></li>
+<li><a href="stdlib/fileio.html">fileio</a></li>
+<li><a href="stdlib/fs.html">fs</a></li>
+<li><a href="stdlib/hash.html">hash</a></li>
+<li><a href="stdlib/io.html">io</a></li>
+<li><a href="stdlib/json.html">json</a></li>
+<li><a href="stdlib/math.html">math</a></li>
+<li><a href="stdlib/net.html">net</a></li>
+<li><a href="stdlib/path.html">path</a></li>
+<li><a href="stdlib/process.html">process</a></li>
+<li><a href="stdlib/random.html">random</a></li>
+<li><a href="stdlib/raylib.html">raylib</a></li>
+<li><a href="stdlib/regex.html">regex</a></li>
+<li><a href="stdlib/runtime.html">runtime</a></li>
+<li><a href="stdlib/sqlite.html">sqlite</a></li>
+<li><a href="stdlib/strings.html">strings</a></li>
+<li><a href="stdlib/text.html">text</a></li>
+<li><a href="stdlib/time.html">time</a></li>
+<li><a href="stdlib/tui.html">tui</a></li>
+</ul>
+    </nav>
+    <main class="doc">
+        <div class="breadcrumb">
+            <a href="../index.html">Home</a>
+            <a href="../docs/stdlib/index.html">Standard Library</a>
+            <span>Control Flow</span>
+        </div>
+        <div class="search-bar" data-search-index="../search-index.json" data-site-root="../">
+            <label class="visually-hidden" for="docs-search">Search documentation</label>
+            <input id="docs-search" type="search" placeholder="Search documentation..." aria-label="Search documentation" autocomplete="off">
+            <div class="search-results" aria-live="polite"></div>
+        </div>
+<h1 id="control-flow">Control Flow</h1>
+<p>Conditions must be <code>bool</code>; there is no truthiness.</p>
+<h2 id="control-flow">Control flow</h2>
+<pre><code>if (condition) {
+    // ...
+} else if (other) {
+    // ...
+} else {
+    // ...
+}
+
+for (i = 0; i &lt; 10; i += 1) {
+    // ...
+}
+
+for (int32 j = 0; j &lt; 10; j += 1) {
+    // ...
+}</code></pre>
+<ul>
+<li>Conditions must be <code>bool</code>; there is no truthiness.</li>
+<li>A <code>for</code> initializer of the form <code>i = ...</code> implicitly declares <code>i</code> as <code>int32</code> if it is not already accessible.</li>
+<li>Loops create their own scope (init plus body). Blocks and <code>if</code>/<code>else</code> bodies also create scopes. Ordinary variables and parameters declared in an outer scope remain visible in nested scopes; declarations inside a nested scope do not escape it. <code>global</code> is only needed to share across functions or included files.</li>
+<li><code>break</code> and <code>continue</code> may only appear inside a loop; <code>break</code> also exits a <code>switch</code>.</li>
+<li><code>while</code>, <code>do ... while</code>, and <code>switch</code> are supported.</li>
+</ul>
+<h2 id="loops-switch-and-ternary">Loops, switch, and ternary</h2>
+<pre><code>while (i &lt; 3) { i += 1; }
+do { i -= 1; } while (i &gt; 0);
+
+switch (i) {
+    case 0: io.printf(&quot;zero\n&quot;); break;
+    default: io.printf(&quot;other\n&quot;); break;
+}
+
+int32 t = i == 0 ? 7 : 8;</code></pre>
+<ul>
+<li><code>break</code> and <code>continue</code> are supported inside loops; <code>break</code> exits a <code>switch</code>.</li>
+</ul>
+<h2 id="pattern-matching">Pattern matching</h2>
+<pre><code>string kind(int32 n) {
+    match (n) {
+        0 =&gt; { return &quot;zero&quot;; }
+        1 | 2 =&gt; { return &quot;small&quot;; }
+        _ =&gt; { return &quot;big&quot;; }
+    }
+}</code></pre>
+<ul>
+<li><code>match</code> is an expression statement with arms <code>pattern =&gt; body</code>.</li>
+<li>Patterns: wildcards <code>_</code>, bindings, literals, enum variants, struct patterns, <code>or</code>.</li>
+<li>Guards: <code>pattern if (cond) =&gt; body</code>.</li>
+<li><code>match</code> must be exhaustive for non-<code>void</code> use.</li>
+</ul>
+<h2 id="error-handling">Error handling</h2>
+<pre><code>try { throw &quot;boom&quot;; } catch (e) { io.printf(&quot;caught {e}\n&quot;); }</code></pre>
+<ul>
+<li><code>throw</code> requires a <code>string</code> value.</li>
+<li><code>try</code>/<code>catch</code> uses <code>setjmp</code>/<code>longjmp</code> at runtime.</li>
+</ul>
+<p><a href="index.html">← Docs index</a></p>
+    </main>
+</div>
+
+<footer>
+    <a class="github" href="https://github.com/andy64lol/Cyz" aria-label="Cyz on GitHub" title="Cyz on GitHub"><svg role="img" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" /></svg></a>
+    <span>Cyz &middot; MIT License</span>
+</footer>
+
+<script src="../search.js" defer></script>
+</body>
+</html>

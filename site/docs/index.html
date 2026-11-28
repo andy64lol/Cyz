@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+    <meta name="theme-color" content="#4a90e2">
+    <title>Cyz Documentation - Cyz</title>
+    <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header>
+    <div class="wrap header-inner">
+        <img class="logo" src="../assets/cyz.svg" alt="Cyz logo" width="48" height="48">
+        <div class="header-text">
+            <h1><a href="../index.html">Cyz</a></h1>
+            <p>Documentation</p>
+        </div>
+    </div>
+</header>
+
+<div class="layout">
+    <nav class="sidebar">
+<h3 class="sidebar-group-title">Overview</h3><ul class="sidebar-group">
+<li><a href="index.html" class="active">README</a></li>
+</ul>
+<h3 class="sidebar-group-title">Getting started</h3><ul class="sidebar-group">
+<li><a href="install.html">install</a></li>
+<li><a href="CLI.html">CLI</a></li>
+<li><a href="language.html">language</a></li>
+<li><a href="errorlist.html">errorlist</a></li>
+<li><a href="language-server.html">language-server</a></li>
+</ul>
+<h3 class="sidebar-group-title">Language guides</h3><ul class="sidebar-group">
+<li><a href="types.html">types</a></li>
+<li><a href="functions.html">functions</a></li>
+<li><a href="control-flow.html">control-flow</a></li>
+<li><a href="classes.html">classes</a></li>
+<li><a href="memory.html">memory</a></li>
+<li><a href="modules.html">modules</a></li>
+<li><a href="strings.html">strings</a></li>
+</ul>
+<h3 class="sidebar-group-title">Reference</h3><ul class="sidebar-group">
+<li><a href="spec.html">spec</a></li>
+<li><a href="semantics.html">semantics</a></li>
+<li><a href="limitations.html">limitations</a></li>
+</ul>
+<h3 class="sidebar-group-title">Standard Library</h3><ul class="sidebar-group">
+<li><a href="stdlib/index.html">All modules</a></li>
+<li><a href="stdlib/arrays.html">arrays</a></li>
+<li><a href="stdlib/bits.html">bits</a></li>
+<li><a href="stdlib/compress.html">compress</a></li>
+<li><a href="stdlib/crypto.html">crypto</a></li>
+<li><a href="stdlib/csv.html">csv</a></li>
+<li><a href="stdlib/encoding.html">encoding</a></li>
+<li><a href="stdlib/fileio.html">fileio</a></li>
+<li><a href="stdlib/fs.html">fs</a></li>
+<li><a href="stdlib/hash.html">hash</a></li>
+<li><a href="stdlib/io.html">io</a></li>
+<li><a href="stdlib/json.html">json</a></li>
+<li><a href="stdlib/math.html">math</a></li>
+<li><a href="stdlib/net.html">net</a></li>
+<li><a href="stdlib/path.html">path</a></li>
+<li><a href="stdlib/process.html">process</a></li>
+<li><a href="stdlib/random.html">random</a></li>
+<li><a href="stdlib/raylib.html">raylib</a></li>
+<li><a href="stdlib/regex.html">regex</a></li>
+<li><a href="stdlib/runtime.html">runtime</a></li>
+<li><a href="stdlib/sqlite.html">sqlite</a></li>
+<li><a href="stdlib/strings.html">strings</a></li>
+<li><a href="stdlib/text.html">text</a></li>
+<li><a href="stdlib/time.html">time</a></li>
+<li><a href="stdlib/tui.html">tui</a></li>
+</ul>
+    </nav>
+    <main class="doc">
+        <div class="breadcrumb">
+            <a href="../index.html">Home</a>
+            <a href="../docs/stdlib/index.html">Standard Library</a>
+            <span>Cyz Documentation</span>
+        </div>
+        <div class="search-bar" data-search-index="../search-index.json" data-site-root="../">
+            <label class="visually-hidden" for="docs-search">Search documentation</label>
+            <input id="docs-search" type="search" placeholder="Search documentation..." aria-label="Search documentation" autocomplete="off">
+            <div class="search-results" aria-live="polite"></div>
+        </div>
+<h1 id="cyz-documentation">Cyz Documentation</h1>
+<p>Documentation for the Cyz compiler and language as implemented in this repository (version <code>0.0.2</code>).</p>
+<h2 id="contents">Contents</h2>
+<h3 id="getting-started">Getting started</h3>
+<ul>
+<li><a href="install.html">Installation</a> — build, install, and runtime dependencies</li>
+<li><a href="CLI.html">CLI reference</a> — options, output modes, environment variables</li>
+<li><a href="language.html">Language overview</a> — practical guide and topic links</li>
+<li><a href="errorlist.html">Error list</a> — compiler and runtime diagnostics</li>
+<li><a href="language-server.html">Language server</a> — LSP capabilities and protocol</li>
+</ul>
+<h3 id="language-guides">Language guides</h3>
+<ul>
+<li><a href="types.html">Types and variables</a></li>
+<li><a href="functions.html">Functions</a></li>
+<li><a href="control-flow.html">Control flow</a></li>
+<li><a href="classes.html">Classes</a> — constructors, methods, inheritance, feature decisions</li>
+<li><a href="memory.html">Pointers, arrays, and memory</a> — <code>unvar</code>, arena checkpoints</li>
+<li><a href="modules.html">Modules and program structure</a></li>
+<li><a href="strings.html">Strings and interpolation</a></li>
+<li><a href="stdlib/index.html">Standard library</a> — one page per module</li>
+</ul>
+<h3 id="reference">Reference</h3>
+<ul>
+<li><a href="spec.html">Specification</a> — grammar, types, scoping, evaluation</li>
+<li><a href="semantics.html">Semantic rules</a> — typing, data flow, pointer/reference lifetimes</li>
+<li><a href="limitations.html">Limitations</a> — current gaps</li>
+</ul>
+<h2 id="website">Website</h2>
+<p>The documentation site is generated from these Markdown files:</p>
+<pre><code>make docs          # or: python3 site/build.py</code></pre>
+<p>Generated HTML lands in <code>site/docs/</code>, with <code>site/search-index.json</code> for the in-page search. Open <code>site/index.html</code> locally or deploy <code>site/</code> as a static site.</p>
+<h2 id="quick-start">Quick start</h2>
+<pre><code>cargo build --release
+./target/release/cyz new hello
+cd hello
+../target/release/cyz src/main.cyz -o hello
+./hello</code></pre>
+<p>Or compile an existing example:</p>
+<pre><code>cargo run -- example/main.cyz -o app
+./app</code></pre>
+<h2 id="project-layout">Project layout</h2>
+<pre><code>src/             compiler implementation (Rust)
+stdlib/          standard library wrappers and backends
+docs/            Markdown documentation (this directory)
+site/            generated static website
+example/         conformance examples
+tests/           unit, semantic, feature, LSP, stdlib, and class tests</code></pre>
+<h2 id="testing">Testing</h2>
+<pre><code>cargo test</code></pre>
+<p>The suite covers the lexer/parser/codegen unit tests plus semantic, feature, LSP, stdlib, and class conformance tests.</p>
+<h2 id="status">Status</h2>
+<p>See <a href="limitations.html">Limitations</a> for constructs that are not yet supported. All tracked work in <a href="https://github.com/andy64lol/Cyz/blob/main/todo.md">the TODO</a> is complete; the checklist records the decisions and features that were delivered.</p>
+    </main>
+</div>
+
+<footer>
+    <a class="github" href="https://github.com/andy64lol/Cyz" aria-label="Cyz on GitHub" title="Cyz on GitHub"><svg role="img" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" /></svg></a>
+    <span>Cyz &middot; MIT License</span>
+</footer>
+
+<script src="../search.js" defer></script>
+</body>
+</html>

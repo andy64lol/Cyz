@@ -229,12 +229,12 @@ Arrays are runtime values with heap storage. The rules are:
 - Assignment and function passing copy the descriptor but share storage.
 - Arrays are not subject to pointer/reference destruction rules and are never freed.
 
-See [Standard library](stdlibs/README.md) for the runtime representation and printing.
+See [Standard library](stdlib/README.md) for the runtime representation and printing.
 
 ## 10. Modules, includes, and visibility
 
 - `include name;` loads another file. Resolution order is documented in
-  [Compiler usage](compiler.md#include-resolution).
+  [Compiler usage](CLI.md#include-resolution).
 - `io` is a compiler-provided module and remains available without an explicit include.
 - Duplicate includes of the same canonical path are ignored.
 - Include cycles are errors and report the chain.

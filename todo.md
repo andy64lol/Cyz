@@ -57,7 +57,7 @@
 - [x] **Module conformance tests**: added `tests/stdlib.rs` with a smoke test for every
       shipped module. Deterministic modules are compiled and executed; `net`, `tui`, and
       `raylib` are compile-only because they need a network, terminal, or display.
-- [x] **Stdlib API reference**: `docs/stdlibs/README.md` now lists signatures, return values, and
+- [x] **Stdlib API reference**: `docs/stdlib/README.md` now lists signatures, return values, and
       error behavior for all modules, including the compiler-provided `arena` hooks.
 - [x] **More stdlib backends**: added `text` and `fs` (C++17), `bits` (plain C), and `hash`
       and `path` (dependency-free Rust cdylibs). Each ships a `.cyz` wrapper, a backend under
@@ -65,7 +65,7 @@
 
 ## Follow-up work (2026-11-28)
 
-- [x] **Docs split**: `docs/stdlib.md` was replaced by `docs/stdlibs/` with an index, one
+- [x] **Docs split**: `docs/stdlib.md` was replaced by `docs/stdlib/` with an index, one
       page per module, and separate array/runtime pages; all doc links were updated.
 - [x] **`unvar`**: language, analyzer, code generator, formatter, runtime owned-allocation
       registry, tests, and documentation for explicit local-variable release.
@@ -84,6 +84,18 @@
       can modify fields via `this.field = value;`. See `docs/language.md` and `docs/spec.md`.
 - [x] **Tests**: `tests/classes.rs` covers the requested example, inheritance with field
       mutation, duplicate-constructor rejection, and formatter round-tripping.
+
+## Documentation website (2026-11-28)
+
+- [x] **Docs structure from Lynxer**: split the guides into `install.md`, `CLI.md`,
+      `types.md`, `functions.md`, `control-flow.md`, `classes.md`, `memory.md`, `modules.md`,
+      `strings.md`, `language-server.md`, `errorlist.md`, and `limitations.md`. Stdlib pages
+      live under `docs/stdlib/` with an index, mirroring Lynxer's layout.
+- [x] **Static site generator**: copied and adapted Lynxer's `site/build.py`, `search.js`, and
+      `style.css` for Cyz. `make docs` (or `python3 site/build.py`) renders 41 HTML pages with
+      sidebar navigation, breadcrumbs, and JSON search into `site/`.
+- [x] **Pages workflow**: `.github/workflows/docs.yml` rebuilds and deploys the generated
+      `site/` on docs changes. All generated internal links were verified (0 broken).
 
 ## Future language features
 
@@ -127,8 +139,8 @@
 - [x] **Spec & semantics**: added `docs/spec.md` covering lexical structure, full grammar,
       types, scopes, expressions, literal typing, arrays, pointers/references, modules,
       data flow, evaluation, diagnostics, and limitations.
-- [x] **Documentation refresh**: `docs/language.md`, `docs/compiler.md`,
-      `docs/semantics.md`, `docs/stdlibs/README.md`, and `docs/README.md` now describe the
+- [x] **Documentation refresh**: `docs/language.md`, `docs/CLI.md`,
+      `docs/semantics.md`, `docs/stdlib/README.md`, and `docs/README.md` now describe the
       implemented language, CLI, semantics, array runtime, and `io` module.
 
 ### Language implementation

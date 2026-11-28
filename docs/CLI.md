@@ -1,7 +1,6 @@
-# Compiler Usage
+# CLI
 
-`cyz` is a C-transpiling compiler for `.cyz` source files. It lexes, parses, performs
-semantic analysis, generates C, and invokes a system C compiler.
+Compiler command-line reference.
 
 ## Basic usage
 
@@ -49,14 +48,6 @@ the C file. Set `CYZ_KEEP_C=1` to keep it:
 CYZ_KEEP_C=1 cyz main.cyz -o app
 # leaves app.c next to app
 ```
-
-## Environment variables
-
-| Variable | Effect |
-|---|---|
-| `CYZ_CC` | Default C compiler when `--cc` is not given. |
-| `CYZ_LANG` | Default message locale (`en`, `es`). `--lang` overrides it. |
-| `CYZ_KEEP_C` | `1` keeps the generated C file after a successful build. |
 
 ## Examples
 
@@ -128,47 +119,6 @@ and supports completion, hover, go-to-definition, and document symbols with matc
 
 Dependency commands: `cyz add`, `cyz remove`, `cyz fetch`, and `cyz update`.
 
-## Compilation pipeline
-
-1. Read the main source file.
-2. Lex into tokens with byte spans.
-3. Parse into an AST.
-4. Resolve includes (recursively) and run semantic analysis:
-   types, scopes, literal ranges, definite assignment, pointer/reference lifetimes, module
-   visibility, include cycles, and name collisions.
-5. Run the optimizer: integer constant folding and removal of code after terminators.
-6. Generate C:
-   runtime prelude, array helpers, `.len`, typed formatting, module name mangling,
-   constant folding, global hoisting, and optional `#line` directives.
-7. Invoke the C compiler to produce an executable, object file, or shared library.
-
-## Include resolution
-
-`include name;` searches:
-
-1. the directory of the including file,
-2. the main input file's directory,
-3. each `-I` directory, in order,
-4. `<main-dir>/stdlib`,
-5. `<cwd>/stdlib`,
-6. `<cwd>`,
-7. `stdlib/` and the plain name under up to four ancestors of the compiler executable,
-8. if `name` has no extension, the same locations with `name.cyz`.
-
-The first match wins. `io` is also available as a compiler-provided module even without
-`include io;`.
-
-## Diagnostics
-
-```text
-example/main.cyz:12:5: error: Type mismatch in assignment: expected Int32, got Int64
-  note: Cyz requires exact static types with no implicit conversions
-```
-
-- Errors and notes include `filename:line:column`.
-- Warnings use `warning:` and do not stop the build.
-- Diagnostics are localized. All messages live in `src/messages.rs`.
-
 ## C compiler flags
 
 | Mode | Flags |
@@ -181,27 +131,10 @@ example/main.cyz:12:5: error: Type mismatch in assignment: expected Int32, got I
 Add your own flags by wrapping the C compiler, for example `--cc 'cc -Wall'` is not
 supported as a single string; use `CYZ_CC` with a wrapper script if you need extra flags.
 
-## Platform notes
-
-Arch packages are produced for `x86_64` and `aarch64`. The `x86_64` image emits an additional
-`cyz-debug` package with detached symbols; the Arch Linux ARM image does not generate that
-package, so `cyz-debug` is **x86_64 only**. Release notes and package listings state this
-explicitly.
-
-Publishing a `vX.Y.Z` tag creates a GitHub Release with binaries, Arch packages, and
-`SHA256SUMS`. When the repository secret `ANDY_REPO_TOKEN` is configured with write access to
-`andy64lol/andy-repo`, the published release is also synced into that pacman repository;
-without the secret the sync job skips.
-
 ## Exit status
 
 - `0` on success.
 - `1` on any lexer, parser, semantic, codegen, driver, or C compiler failure.
 - Generated programs exit `1` on an array bounds failure.
 
-## See also
-
-- [Language overview](language.md)
-- [Specification](spec.md)
-- [Semantic rules](semantics.md)
-- [Standard library](stdlibs/README.md)
+[← Docs index](README.md)

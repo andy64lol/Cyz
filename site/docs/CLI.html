@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+    <meta name="theme-color" content="#4a90e2">
+    <title>CLI - Cyz</title>
+    <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header>
+    <div class="wrap header-inner">
+        <img class="logo" src="../assets/cyz.svg" alt="Cyz logo" width="48" height="48">
+        <div class="header-text">
+            <h1><a href="../index.html">Cyz</a></h1>
+            <p>Documentation</p>
+        </div>
+    </div>
+</header>
+
+<div class="layout">
+    <nav class="sidebar">
+<h3 class="sidebar-group-title">Overview</h3><ul class="sidebar-group">
+<li><a href="index.html">README</a></li>
+</ul>
+<h3 class="sidebar-group-title">Getting started</h3><ul class="sidebar-group">
+<li><a href="install.html">install</a></li>
+<li><a href="CLI.html" class="active">CLI</a></li>
+<li><a href="language.html">language</a></li>
+<li><a href="errorlist.html">errorlist</a></li>
+<li><a href="language-server.html">language-server</a></li>
+</ul>
+<h3 class="sidebar-group-title">Language guides</h3><ul class="sidebar-group">
+<li><a href="types.html">types</a></li>
+<li><a href="functions.html">functions</a></li>
+<li><a href="control-flow.html">control-flow</a></li>
+<li><a href="classes.html">classes</a></li>
+<li><a href="memory.html">memory</a></li>
+<li><a href="modules.html">modules</a></li>
+<li><a href="strings.html">strings</a></li>
+</ul>
+<h3 class="sidebar-group-title">Reference</h3><ul class="sidebar-group">
+<li><a href="spec.html">spec</a></li>
+<li><a href="semantics.html">semantics</a></li>
+<li><a href="limitations.html">limitations</a></li>
+</ul>
+<h3 class="sidebar-group-title">Standard Library</h3><ul class="sidebar-group">
+<li><a href="stdlib/index.html">All modules</a></li>
+<li><a href="stdlib/arrays.html">arrays</a></li>
+<li><a href="stdlib/bits.html">bits</a></li>
+<li><a href="stdlib/compress.html">compress</a></li>
+<li><a href="stdlib/crypto.html">crypto</a></li>
+<li><a href="stdlib/csv.html">csv</a></li>
+<li><a href="stdlib/encoding.html">encoding</a></li>
+<li><a href="stdlib/fileio.html">fileio</a></li>
+<li><a href="stdlib/fs.html">fs</a></li>
+<li><a href="stdlib/hash.html">hash</a></li>
+<li><a href="stdlib/io.html">io</a></li>
+<li><a href="stdlib/json.html">json</a></li>
+<li><a href="stdlib/math.html">math</a></li>
+<li><a href="stdlib/net.html">net</a></li>
+<li><a href="stdlib/path.html">path</a></li>
+<li><a href="stdlib/process.html">process</a></li>
+<li><a href="stdlib/random.html">random</a></li>
+<li><a href="stdlib/raylib.html">raylib</a></li>
+<li><a href="stdlib/regex.html">regex</a></li>
+<li><a href="stdlib/runtime.html">runtime</a></li>
+<li><a href="stdlib/sqlite.html">sqlite</a></li>
+<li><a href="stdlib/strings.html">strings</a></li>
+<li><a href="stdlib/text.html">text</a></li>
+<li><a href="stdlib/time.html">time</a></li>
+<li><a href="stdlib/tui.html">tui</a></li>
+</ul>
+    </nav>
+    <main class="doc">
+        <div class="breadcrumb">
+            <a href="../index.html">Home</a>
+            <a href="../docs/stdlib/index.html">Standard Library</a>
+            <span>CLI</span>
+        </div>
+        <div class="search-bar" data-search-index="../search-index.json" data-site-root="../">
+            <label class="visually-hidden" for="docs-search">Search documentation</label>
+            <input id="docs-search" type="search" placeholder="Search documentation..." aria-label="Search documentation" autocomplete="off">
+            <div class="search-results" aria-live="polite"></div>
+        </div>
+<h1 id="cli">CLI</h1>
+<p>Compiler command-line reference.</p>
+<h2 id="basic-usage">Basic usage</h2>
+<pre><code>cyz &lt;file.cyz&gt; [options]
+cyz new &lt;project-name&gt;</code></pre>
+<h2 id="options">Options</h2>
+<table>
+<tr><th>Option</th><th>Description</th></tr>
+<tr><td><code>-o &lt;file&gt;</code></td><td>Output file path.</td></tr>
+<tr><td><code>-c</code></td><td>Compile only; produce an object file.</td></tr>
+<tr><td><code>-shared</code>, <code>--shared</code></td><td>Produce a shared library (compiled with <code>-fPIC</code>).</td></tr>
+<tr><td><code>--emit-c</code></td><td>Write generated C and stop; does not invoke <code>cc</code>.</td></tr>
+<tr><td><code>--cc &lt;prog&gt;</code></td><td>C compiler to invoke. Defaults to <code>$CYZ_CC</code>, then <code>cc</code>.</td></tr>
+<tr><td><code>-I &lt;dir&gt;</code></td><td>Add an include search directory. Repeatable; <code>-Idir</code> also works.</td></tr>
+<tr><td><code>--lang &lt;code&gt;</code></td><td>Message locale: <code>en</code> or <code>es</code>.</td></tr>
+<tr><td><code>--debug</code></td><td>Emit C <code>#line</code> directives and compile with <code>-g -O0</code>.</td></tr>
+<tr><td><code>-h</code>, <code>--help</code></td><td>Show help and exit.</td></tr>
+<tr><td><code>-V</code>, <code>--version</code></td><td>Show the compiler version and exit.</td></tr>
+<tr><td><code>--</code></td><td>Treat all following arguments as the input file.</td></tr>
+</table>
+<p>Long options that take a value accept both <code>--opt value</code> and <code>--opt=value</code>.</p>
+<h3 id="default-output-names">Default output names</h3>
+<table>
+<tr><th>Mode</th><th>Default output</th></tr>
+<tr><td>executable</td><td><code>a.out</code></td></tr>
+<tr><td><code>-c</code></td><td><code>&lt;input-stem&gt;.o</code></td></tr>
+<tr><td><code>-shared</code></td><td><code>lib&lt;input-stem&gt;.so</code></td></tr>
+<tr><td><code>--emit-c</code></td><td><code>&lt;input-stem&gt;.c</code></td></tr>
+</table>
+<p><code>-c</code> and <code>-shared</code> cannot be used together. Exactly one input file is accepted. Options that require a value must receive one; unknown options are rejected.</p>
+<h3 id="intermediate-c-file">Intermediate C file</h3>
+<p>For normal builds, the compiler writes <code>&lt;output&gt;.c</code>, invokes the C compiler, then removes the C file. Set <code>CYZ_KEEP_C=1</code> to keep it:</p>
+<pre><code>CYZ_KEEP_C=1 cyz main.cyz -o app
+# leaves app.c next to app</code></pre>
+<h2 id="examples">Examples</h2>
+<pre><code># Build an executable
+cyz example/main.cyz -o app
+./app
+
+# Build an object file
+cyz example/example.cyz -c -o example.o
+
+# Build a shared library
+cyz example/example.cyz -shared -o libexample.so
+
+# Emit generated C and inspect it
+cyz example/main.cyz --emit-c -o main.c
+
+# Keep the generated C during a normal build
+CYZ_KEEP_C=1 cyz example/main.cyz -o app
+
+# Choose a compiler and an include directory
+cyz src/main.cyz --cc clang -I vendor -o app
+
+# Spanish diagnostics
+cyz --lang es src/main.cyz
+
+# Debug-friendly C with source mapping
+cyz --debug src/main.cyz -o app
+
+# Scaffold a project
+cyz new hello
+cd hello
+cyz src/main.cyz -o hello</code></pre>
+<h2 id="project-scaffolding">Project scaffolding</h2>
+<p><code>cyz new &lt;name&gt;</code> creates:</p>
+<pre><code>&lt;name&gt;/
+  cyz.toml
+  src/main.cyz</code></pre>
+<p><code>cyz.toml</code>:</p>
+<pre><code>[package]
+name = &quot;&lt;name&gt;&quot;
+version = &quot;0.0.2&quot;
+entry = &quot;src/main.cyz&quot;</code></pre>
+<p><code>src/main.cyz</code> is a minimal program that includes <code>io</code> and prints a greeting.</p>
+<p>Manifest-driven builds are available: <code>cyz build</code>, <code>cyz run</code>, and <code>cyz check</code> read <code>cyz.toml</code> (see <code>cyz new</code>). The incremental cache key includes source files, dependency contents, compiler version, command, build flags, and <code>--cc</code>, so changing any of those forces a rebuild.</p>
+<p><code>cyz fmt</code> formats a file (or the manifest entry) canonically from the AST and is idempotent. <code>cyz lint</code> reports non-fatal warnings such as unused variables/parameters, shadowed globals, unreachable code, and deprecated C-style <code>io.printf</code> format strings.</p>
+<p><code>cyz lsp</code> runs a JSON-RPC language server over stdio. It publishes diagnostics on open/change and supports completion, hover, go-to-definition, and document symbols with matching <code>initialize</code> capabilities.</p>
+<p>Dependency commands: <code>cyz add</code>, <code>cyz remove</code>, <code>cyz fetch</code>, and <code>cyz update</code>.</p>
+<h2 id="c-compiler-flags">C compiler flags</h2>
+<table>
+<tr><th>Mode</th><th>Flags</th></tr>
+<tr><td>normal</td><td><code>-O2</code></td></tr>
+<tr><td><code>--debug</code></td><td><code>-g -O0</code></td></tr>
+<tr><td><code>-c</code></td><td><code>-c &lt;c-file&gt; -o &lt;object&gt;</code></td></tr>
+<tr><td><code>-shared</code></td><td><code>-shared -fPIC &lt;c-file&gt; -o &lt;library&gt;</code></td></tr>
+</table>
+<p>Add your own flags by wrapping the C compiler, for example <code>--cc &#x27;cc -Wall&#x27;</code> is not supported as a single string; use <code>CYZ_CC</code> with a wrapper script if you need extra flags.</p>
+<h2 id="exit-status">Exit status</h2>
+<ul>
+<li><code>0</code> on success.</li>
+<li><code>1</code> on any lexer, parser, semantic, codegen, driver, or C compiler failure.</li>
+<li>Generated programs exit <code>1</code> on an array bounds failure.</li>
+</ul>
+<p><a href="index.html">← Docs index</a></p>
+    </main>
+</div>
+
+<footer>
+    <a class="github" href="https://github.com/andy64lol/Cyz" aria-label="Cyz on GitHub" title="Cyz on GitHub"><svg role="img" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" /></svg></a>
+    <span>Cyz &middot; MIT License</span>
+</footer>
+
+<script src="../search.js" defer></script>
+</body>
+</html>

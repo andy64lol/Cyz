@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+    <meta name="theme-color" content="#4a90e2">
+    <title>Cyz Language Specification - Cyz</title>
+    <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header>
+    <div class="wrap header-inner">
+        <img class="logo" src="../assets/cyz.svg" alt="Cyz logo" width="48" height="48">
+        <div class="header-text">
+            <h1><a href="../index.html">Cyz</a></h1>
+            <p>Documentation</p>
+        </div>
+    </div>
+</header>
+
+<div class="layout">
+    <nav class="sidebar">
+<h3 class="sidebar-group-title">Overview</h3><ul class="sidebar-group">
+<li><a href="index.html">README</a></li>
+</ul>
+<h3 class="sidebar-group-title">Getting started</h3><ul class="sidebar-group">
+<li><a href="install.html">install</a></li>
+<li><a href="CLI.html">CLI</a></li>
+<li><a href="language.html">language</a></li>
+<li><a href="errorlist.html">errorlist</a></li>
+<li><a href="language-server.html">language-server</a></li>
+</ul>
+<h3 class="sidebar-group-title">Language guides</h3><ul class="sidebar-group">
+<li><a href="types.html">types</a></li>
+<li><a href="functions.html">functions</a></li>
+<li><a href="control-flow.html">control-flow</a></li>
+<li><a href="classes.html">classes</a></li>
+<li><a href="memory.html">memory</a></li>
+<li><a href="modules.html">modules</a></li>
+<li><a href="strings.html">strings</a></li>
+</ul>
+<h3 class="sidebar-group-title">Reference</h3><ul class="sidebar-group">
+<li><a href="spec.html" class="active">spec</a></li>
+<li><a href="semantics.html">semantics</a></li>
+<li><a href="limitations.html">limitations</a></li>
+</ul>
+<h3 class="sidebar-group-title">Standard Library</h3><ul class="sidebar-group">
+<li><a href="stdlib/index.html">All modules</a></li>
+<li><a href="stdlib/arrays.html">arrays</a></li>
+<li><a href="stdlib/bits.html">bits</a></li>
+<li><a href="stdlib/compress.html">compress</a></li>
+<li><a href="stdlib/crypto.html">crypto</a></li>
+<li><a href="stdlib/csv.html">csv</a></li>
+<li><a href="stdlib/encoding.html">encoding</a></li>
+<li><a href="stdlib/fileio.html">fileio</a></li>
+<li><a href="stdlib/fs.html">fs</a></li>
+<li><a href="stdlib/hash.html">hash</a></li>
+<li><a href="stdlib/io.html">io</a></li>
+<li><a href="stdlib/json.html">json</a></li>
+<li><a href="stdlib/math.html">math</a></li>
+<li><a href="stdlib/net.html">net</a></li>
+<li><a href="stdlib/path.html">path</a></li>
+<li><a href="stdlib/process.html">process</a></li>
+<li><a href="stdlib/random.html">random</a></li>
+<li><a href="stdlib/raylib.html">raylib</a></li>
+<li><a href="stdlib/regex.html">regex</a></li>
+<li><a href="stdlib/runtime.html">runtime</a></li>
+<li><a href="stdlib/sqlite.html">sqlite</a></li>
+<li><a href="stdlib/strings.html">strings</a></li>
+<li><a href="stdlib/text.html">text</a></li>
+<li><a href="stdlib/time.html">time</a></li>
+<li><a href="stdlib/tui.html">tui</a></li>
+</ul>
+    </nav>
+    <main class="doc">
+        <div class="breadcrumb">
+            <a href="../index.html">Home</a>
+            <a href="../docs/stdlib/index.html">Standard Library</a>
+            <span>Cyz Language Specification</span>
+        </div>
+        <div class="search-bar" data-search-index="../search-index.json" data-site-root="../">
+            <label class="visually-hidden" for="docs-search">Search documentation</label>
+            <input id="docs-search" type="search" placeholder="Search documentation..." aria-label="Search documentation" autocomplete="off">
+            <div class="search-results" aria-live="polite"></div>
+        </div>
+<h1 id="cyz-language-specification">Cyz Language Specification</h1>
+<p>This document describes the <code>.cyz</code> language <strong>as implemented by the compiler in this repository</strong> (version <code>0.0.2</code>). It is an implementation reference, not a promise about future versions. Constructs that are parsed but not supported end-to-end are listed in <a href="#14-limitations">Limitations</a>.</p>
+<hr>
+<h2 id="1-source-files">1. Source files</h2>
+<p>A Cyz program is one or more UTF-8 source files with the extension <code>.cyz</code>. The file passed to the compiler is the <em>main file</em>; other files are loaded with <code>include</code>.</p>
+<h3 id="11-lexical-structure">1.1 Lexical structure</h3>
+<ul>
+<li>Whitespace separates tokens and is otherwise insignificant.</li>
+<li>Line comments start with <code>//</code> and run to the end of the line.</li>
+<li>Block comments start with <code>/*</code> and end with <code>*/</code>. They do <strong>not</strong> nest.</li>
+<li>Identifiers start with an ASCII letter or <code>_</code> and continue with ASCII letters, digits, or <code>_</code>.</li>
+<li>Keywords:</li>
+</ul>
+<p>``<code> include export global const int8 int16 int32 int64 int128 uint8 uint16 uint32 uint64 uint128 float32 float64 bool string char void arr ptr ref unptr unref unvar as return if else for true false </code>``</p>
+<ul>
+<li>Integer literals are decimal digits. <code>_</code> may be used as a digit separator (<code>100_000</code>). There are no hexadecimal, octal, binary, or exponent-only integer forms.</li>
+<li>Float literals are decimal digits, a <code>.</code>, and at least one digit (<code>3.14</code>, <code>0.5</code>). <code>_</code> is allowed in either part.</li>
+<li>String literals use double quotes and support the escapes <code>\n</code>, <code>\t</code>, <code>\r</code>, <code>\\</code>, <code>\&quot;</code>, <code>\{</code>, <code>\}</code>, and <code>\0</code>. A backslash before any other character yields that character. Strings may contain interpolation braces (see <a href="#68-interpolated-strings">§6.8</a>).</li>
+<li>Character literals use single quotes and support <code>\n</code>, <code>\t</code>, <code>\r</code>, <code>\\</code>, <code>\&#x27;</code>, and <code>\0</code>. A character literal holds one Unicode scalar value, but character <em>typing</em> uses the 0–255 range (see <a href="#7-literals-and-conversions">§7</a>).</li>
+<li>Operators and punctuation: <code>( ) { } [ ] ; , . -&gt; : + - * / % = == != &lt; &lt;= &gt; &gt;= += -= *= /= &amp;&amp; || !</code></li>
+</ul>
+<h3 id="12-source-encoding-and-locations">1.2 Source encoding and locations</h3>
+<p>Spans are byte offsets into the source. Diagnostics report <code>filename:line:column</code>, where lines and columns are 1-based and columns count characters.</p>
+<hr>
+<h2 id="2-grammar">2. Grammar</h2>
+<p>The following EBNF describes the parser. <code>(* ... *)</code> is a comment.</p>
+<pre><code>program        = item* EOF ;
+
+item           = include
+               | export
+               | variable-decl
+               | function
+               | class-decl
+               | statement ;
+
+class-decl     = &quot;class&quot; IDENT [ &quot;(&quot; &quot;)&quot; ] [ &quot;extends&quot; IDENT [ &quot;(&quot; &quot;)&quot; ] ]
+                 &quot;{&quot; { field-decl | constructor | method } &quot;}&quot; ;
+field-decl     = type IDENT [ &quot;;&quot; | &quot;,&quot; ] ;
+constructor    = &quot;init&quot; &quot;(&quot; [ IDENT { &quot;,&quot; IDENT } ] &quot;)&quot; block ;
+method         = &quot;fn&quot; IDENT &quot;(&quot; [ param { &quot;,&quot; param } ] &quot;)&quot; [ &quot;-&gt;&quot; type ] block ;
+
+include        = &quot;include&quot; include-path &quot;;&quot; ;
+include-path   = ( IDENT | &quot;.&quot; | &quot;/&quot; )+ ;
+
+export         = &quot;export&quot; IDENT &quot;;&quot; ;
+
+function       = type IDENT &quot;(&quot; [ param { &quot;,&quot; param } ] &quot;)&quot; block ;
+param          = type IDENT ;
+
+variable-decl  = [ &quot;global&quot; ] [ &quot;const&quot; ] [ &quot;global&quot; ] type IDENT
+                 [ &quot;=&quot; expression ] &quot;;&quot; ;
+
+type           = &quot;int8&quot;  | &quot;int16&quot; | &quot;int32&quot; | &quot;int64&quot; | &quot;int128&quot;
+               | &quot;uint8&quot; | &quot;uint16&quot; | &quot;uint32&quot; | &quot;uint64&quot; | &quot;uint128&quot;
+               | &quot;float32&quot; | &quot;float64&quot;
+               | &quot;bool&quot; | &quot;string&quot; | &quot;char&quot; | &quot;void&quot;
+               | &quot;arr&quot; &quot;[&quot; type &quot;]&quot;
+               | &quot;ptr&quot; type
+               | &quot;ref&quot; type
+               | &quot;this&quot;                      (* instance receiver *)
+               | IDENT ;                     (* `int` is accepted as `int32` *)
+
+block          = &quot;{&quot; statement* &quot;}&quot; ;
+
+statement      = variable-decl
+               | expression &quot;;&quot;
+               | &quot;return&quot; [ expression ] &quot;;&quot;
+               | &quot;if&quot; &quot;(&quot; expression &quot;)&quot; block
+                 [ &quot;else&quot; ( block | statement ) ]
+               | &quot;for&quot; &quot;(&quot; [ for-init ] &quot;;&quot; [ expression ] &quot;;&quot; [ expression ] &quot;)&quot; block
+               | block
+               | ptr-decl
+               | unptr
+               | ref-decl
+               | unref
+               | unvar ;
+
+for-init       = variable-decl | expression &quot;;&quot; ;
+
+ptr-decl       = &quot;ptr&quot; type IDENT &quot;-&gt;&quot; expression &quot;;&quot; ;
+unptr          = &quot;unptr&quot; type IDENT &quot;-&gt;&quot; expression &quot;;&quot; ;
+ref-decl       = &quot;ref&quot; type IDENT &quot;-&gt;&quot; expression &quot;;&quot; ;
+unref          = &quot;unref&quot; type IDENT &quot;-&gt;&quot; expression &quot;;&quot; ;
+unvar          = &quot;unvar&quot; type IDENT &quot;;&quot; ;
+
+expression     = assignment ;
+assignment     = logical-or [ ( &quot;=&quot; | &quot;+=&quot; | &quot;-=&quot; | &quot;*=&quot; | &quot;/=&quot; ) assignment ] ;
+logical-or     = logical-and { &quot;||&quot; logical-and } ;
+logical-and    = equality { &quot;&amp;&amp;&quot; equality } ;
+equality       = comparison { ( &quot;==&quot; | &quot;!=&quot; ) comparison } ;
+comparison     = additive { ( &quot;&lt;&quot; | &quot;&lt;=&quot; | &quot;&gt;&quot; | &quot;&gt;=&quot; ) additive } ;
+additive       = multiplicative { ( &quot;+&quot; | &quot;-&quot; ) multiplicative } ;
+multiplicative = unary { ( &quot;*&quot; | &quot;/&quot; | &quot;%&quot; ) unary } ;
+unary          = ( &quot;-&quot; | &quot;!&quot; ) unary | postfix ;
+postfix        = primary { call | member | index | cast } ;
+call           = &quot;(&quot; [ expression { &quot;,&quot; expression } ] &quot;)&quot; ;
+member         = &quot;.&quot; IDENT ;
+index          = &quot;[&quot; expression &quot;]&quot; ;
+cast           = &quot;as&quot; type ;
+
+primary        = INT | FLOAT | &quot;true&quot; | &quot;false&quot; | STRING | CHAR | IDENT
+               | &quot;(&quot; expression &quot;)&quot;
+               | &quot;[&quot; [ expression { &quot;,&quot; expression } ] &quot;]&quot; ;</code></pre>
+<p>Notes:</p>
+<ul>
+<li><code>else if (...)</code> is parsed as <code>else</code> followed by a single <code>if</code> statement.</li>
+<li>There is no <code>while</code>, <code>break</code>, <code>continue</code>, <code>switch</code>, <code>do</code>, or ternary operator.</li>
+<li><code>%=</code> does not exist; <code>+= -= *= /=</code> do.</li>
+<li>A type name that is not a keyword is accepted syntactically (<code>Type::Named</code>). Only <code>int</code> has defined semantics today: it is treated as <code>int32</code> by the analyzer while C emission keeps the spelling <code>int</code>.</li>
+<li>A declaration such as <code>ref int32 r = other;</code> is an ordinary variable whose type is <code>ref int32</code>; it is <em>not</em> a reference binding. Reference bindings use <code>-&gt;</code>.</li>
+</ul>
+<hr>
+<h2 id="3-types">3. Types</h2>
+<h3 id="31-scalar-types">3.1 Scalar types</h3>
+<table>
+<tr><th>Cyz type</th><th>Meaning</th><th>C type</th></tr>
+<tr><td><code>int8</code> <code>int16</code> <code>int32</code> <code>int64</code> <code>int128</code></td><td>signed integers</td><td><code>int8_t</code> … <code>__int128</code></td></tr>
+<tr><td><code>uint8</code> <code>uint16</code> <code>uint32</code> <code>uint64</code> <code>uint128</code></td><td>unsigned integers</td><td><code>uint8_t</code> … <code>unsigned __int128</code></td></tr>
+<tr><td><code>float32</code> <code>float64</code></td><td>IEEE floating point</td><td><code>float</code> / <code>double</code></td></tr>
+<tr><td><code>bool</code></td><td>boolean</td><td><code>bool</code></td></tr>
+<tr><td><code>char</code></td><td>character / byte</td><td><code>char</code></td></tr>
+<tr><td><code>string</code></td><td>immutable string</td><td><code>cyz_string</code> (<code>const char *</code>)</td></tr>
+<tr><td><code>void</code></td><td>no value</td><td><code>void</code></td></tr>
+</table>
+<p><code>int</code> is accepted as an alias for <code>int32</code> in type checking. <code>Type::Named</code> values other than <code>int</code> are passed through to C verbatim and have no analyzer semantics.</p>
+<h3 id="32-composite-types">3.2 Composite types</h3>
+<ul>
+<li><code>arr[T]</code> — an array of <code>T</code>.</li>
+<li><code>ptr T</code> — a pointer handle whose target has type <code>T</code>.</li>
+<li><code>ref T</code> — a reference handle whose target has type <code>T</code>.</li>
+</ul>
+<p>Arrays are runtime values. Pointers and references are compiler-checked handles; they are not first-class C-like pointers (see <a href="#9-pointers-and-references">§9</a>).</p>
+<h3 id="33-type-equality">3.3 Type equality</h3>
+<p>Types are compared for <strong>exact</strong> equality after normalizing <code>int</code> and recursively comparing array/pointer/reference element types. There are no subtyping, coercions, or widening rules between typed values.</p>
+<hr>
+<h2 id="4-declarations-and-scopes">4. Declarations and scopes</h2>
+<h3 id="41-variables">4.1 Variables</h3>
+<pre><code>int32 count = 0;          // mutable ordinary variable
+const uint8 age = 30;     // immutable ordinary variable
+global string message;    // explicit global</code></pre>
+<ul>
+<li><code>global</code> marks a variable as globally visible; it may appear before or after <code>const</code>.</li>
+<li><code>const</code> prevents assignment after declaration.</li>
+<li>An initializer is optional. Reading a variable before it is definitely assigned is an error (see <a href="#11-data-flow-analysis">§11</a>), except for parameters and initialized globals.</li>
+<li>A variable declaration without an initializer still introduces the name.</li>
+</ul>
+<h3 id="42-functions">4.2 Functions</h3>
+<pre><code>arr[int32] scores() { return [10, 20, 30]; }
+int main() { return 0; }
+void say(string message) { io.printf(&quot;{message}\n&quot;); }</code></pre>
+<ul>
+<li>Parameters are <code>type name</code> pairs.</li>
+<li>Parameters are initialized and immutable-by-rebinding (ordinary assignment to a parameter is currently allowed; there is no <code>const</code> parameter syntax).</li>
+<li>A <code>main</code> function takes no parameters and returns <code>int</code>.</li>
+<li>Return statements are type-checked against the declared return type. Falling off the end of a non-<code>void</code> function is <strong>not</strong> diagnosed; the generated C function simply has no final <code>return</code>.</li>
+</ul>
+<h3 id="43-scope-rules">4.3 Scope rules</h3>
+<p>Cyz uses lexical scoping with C-like visibility inward and no visibility outward:</p>
+<ol>
+<li><strong>Ordinary variables are visible from their declaration through the end of their scope</strong>, including nested blocks, <code>if</code> bodies, loop bodies, and match arms. They are not visible in other functions. Declarations inside a nested scope do not escape that scope.</li>
+<li><strong><code>global</code> variables are visible everywhere</strong>, including nested scopes and included files.</li>
+<li>Parameters live in the function's outer scope (the same scope as the function body's top-level statements) and are visible in its nested blocks.</li>
+<li>A block <code>{ ... }</code> introduces a new lexical scope.</li>
+<li>An <code>if</code>/<code>else</code> body introduces a new lexical scope.</li>
+<li>A <code>for</code> statement introduces one scope covering its initializer, condition, post expression, and body. An assignment-form initializer to an undeclared name implicitly declares an <code>int32</code> variable in that scope; if the name is already accessible it is assigned instead.</li>
+<li>Included files are analyzed in their own function scopes. Only exported functions and globals cross a module boundary (see <a href="#10-modules-includes-and-exports">§10</a>).</li>
+<li>Duplicate declarations in the same scope are rejected. A local shadows a global of the same name, and a nested declaration shadows an outer ordinary variable.</li>
+<li>Top-level ordinary declarations and statements are not visible inside functions.</li>
+</ol>
+<h3 id="44-globals-declared-inside-functions">4.4 Globals declared inside functions</h3>
+<p>A <code>global</code> declaration inside a function or block is hoisted to file scope and initialized at its declaration position. Because globals are collected in analysis order, a global declared inside a later function is not visible to earlier functions; prefer file-scope globals.</p>
+<hr>
+<h2 id="5-statements">5. Statements</h2>
+<h3 id="51-expression-statements">5.1 Expression statements</h3>
+<p>Any expression followed by <code>;</code>.</p>
+<h3 id="52-return">5.2 Return</h3>
+<pre><code>return;          // only in a void function
+return expr;     // must match the function&#x27;s return type</code></pre>
+<p>All <code>return</code> statements also verify that every outstanding pointer/reference handle has been destroyed and meaningfully used (see <a href="#94-lifetime-and-usage-rules">§9.4</a>).</p>
+<h3 id="53-conditionals">5.3 Conditionals</h3>
+<pre><code>if (condition) {
+    ...
+} else if (other) {
+    ...
+} else {
+    ...
+}</code></pre>
+<p>The condition must have type <code>bool</code>; there is no truthiness. If the condition is the literal <code>true</code> or <code>false</code>, only the reachable branch contributes to data-flow facts.</p>
+<h3 id="54-loops">5.4 Loops</h3>
+<pre><code>for (i = 0; i &lt; 10; i += 1) {
+    ...
+}
+
+for (int32 i = 0; i &lt; 10; i += 1) {
+    ...
+}
+
+for (;;) {
+    ...
+}</code></pre>
+<ul>
+<li><code>for (init; cond; post)</code>. Any clause may be omitted.</li>
+<li><code>cond</code>, when present, must be <code>bool</code>.</li>
+<li>The init clause may be a declaration or an expression statement.</li>
+<li>The loop body is part of the loop's scope; the initializer does not escape it (see <a href="#43-scope-rules">§4.3</a>).</li>
+<li>Data-flow facts after the loop are the intersection of the entry facts and the facts after one iteration, because the body may execute zero times.</li>
+</ul>
+<h3 id="55-blocks">5.5 Blocks</h3>
+<pre><code>{
+    int32 temporary = 1;
+}</code></pre>
+<p>A block introduces a scope. At scope exit, every pointer/reference declared in that scope must have been destroyed on every path that reaches the exit.</p>
+<h3 id="56-classes">5.6 Classes</h3>
+<pre><code>class Student extends Person() {
+  init(name, age, school) {
+    string this.name = name;
+    int8 this.age = age;
+    string this.school = school;
+  }
+  fn describe() { io.printf(&quot;{} {} {}\n&quot;, this.name, this.age, this.school); return 0; }
+}
+
+new Student -&gt; s(&quot;Andy&quot;, 15, &quot;Cyz High&quot;);
+s.describe();</code></pre>
+<ul>
+<li>Fields are public by default. They are laid out as a C struct and can be read/written as <code>instance.field</code> or <code>this.field</code> inside methods.</li>
+<li><code>class C()</code> and <code>class C</code> are equivalent. <code>class D extends B()</code> inherits <code>B</code>'s fields and methods; inherited methods receive a cast view of the derived instance.</li>
+<li><code>init</code> parameter types are inferred from <code>type this.field = param;</code> declarations. One constructor per class is supported; overloads are not.</li>
+<li>Methods use <code>fn</code>; an omitted return type is inferred as <code>int32</code> if any path returns a value, otherwise <code>void</code>. Methods receive <code>this</code> by value.</li>
+<li><code>new C -&gt; x(args);</code> declares a local <code>x</code> of type <code>C</code> and calls <code>C</code>'s constructor.</li>
+<li>Static members are not supported. Use top-level functions for class-independent behavior.</li>
+<li><code>unvar C x;</code> is the drop equivalent. There is no automatic destructor for heap-backed fields.</li>
+</ul>
+<hr>
+<h2 id="6-expressions">6. Expressions</h2>
+<h3 id="61-precedence">6.1 Precedence</h3>
+<p>From lowest to highest:</p>
+<ol>
+<li><code>=</code> <code>+=</code> <code>-=</code> <code>*=</code> <code>/=</code> (right-associative)</li>
+<li><code>||</code></li>
+<li><code>&amp;&amp;</code></li>
+<li><code>==</code> <code>!=</code></li>
+<li><code>&lt;</code> <code>&lt;=</code> <code>&gt;</code> <code>&gt;=</code></li>
+<li><code>+</code> <code>-</code></li>
+<li><code>*</code> <code>/</code> <code>%</code></li>
+<li>unary <code>-</code> <code>!</code></li>
+<li>postfix call <code>(...)</code>, member <code>.</code>, index <code>[...]</code>, cast <code>as</code></li>
+</ol>
+<h3 id="62-arithmetic">6.2 Arithmetic</h3>
+<p><code>+ - * / %</code> require numeric operands. The operand types must be exactly equal, or one operand must be a literal/constant expression compatible with the other operand's type (see <a href="#7-literals-and-conversions">§7</a>). No implicit conversion between two typed variables is performed.</p>
+<h3 id="63-comparison">6.3 Comparison</h3>
+<p><code>== != &lt; &lt;= &gt; &gt;=</code> require compatible operand types and produce <code>bool</code>.</p>
+<h3 id="64-logical-operators">6.4 Logical operators</h3>
+<p><code>&amp;&amp; || !</code> require <code>bool</code> operands and produce <code>bool</code>. Both operands are always emitted in C; there is no short-circuit guarantee at the language level beyond C's own behavior.</p>
+<h3 id="65-assignment">6.5 Assignment</h3>
+<p>The left side must be an identifier or an array element. Assigning to a <code>const</code> variable is an error. Assigning to a <code>ptr</code>/<code>ref</code> handle writes through the handle to the target; it does not retarget the handle.</p>
+<p>Compound assignments are expanded to <code>lhs = lhs op rhs</code>.</p>
+<p>Assignment to an array element checks the element type against the right-hand side.</p>
+<h3 id="66-casts">6.6 Casts</h3>
+<pre><code>value as int64
+(value as int64)</code></pre>
+<p>Casts are postfix and right-associative through repeated <code>as</code>. Valid casts:</p>
+<ul>
+<li>numeric ↔ numeric,</li>
+<li><code>char</code> ↔ integer,</li>
+<li><code>bool</code> ↔ integer.</li>
+</ul>
+<p>Casting between unrelated types (for example <code>string as int32</code>) is rejected.</p>
+<h3 id="67-member-access">6.7 Member access</h3>
+<ul>
+<li><code>array.len</code> yields the array length as <code>int32</code>.</li>
+<li><code>module.function</code> refers to an exported function of an included module.</li>
+<li><code>io.printf</code> and <code>io.input</code> are built-in members of the <code>io</code> module.</li>
+</ul>
+<p>Any other member is an error.</p>
+<h3 id="68-interpolated-strings">6.8 Interpolated strings</h3>
+<p>A string literal may embed expressions in braces:</p>
+<pre><code>&quot;hello {name}&quot;
+&quot;{pointer}&quot;
+&quot;sum = {a + b}&quot;
+&quot;{io.input()}\n&quot;</code></pre>
+<ul>
+<li><code>{expr}</code> is replaced by the formatted value of <code>expr</code>.</li>
+<li><code>{}</code> is a <em>positional</em> placeholder. It is only meaningful as an argument to <code>io.printf</code>, where it consumes the next extra argument. In other expression positions it produces nothing.</li>
+<li><code>\{</code> and <code>\}</code> escape literal braces.</li>
+</ul>
+<p>Formatted representations:</p>
+<table>
+<tr><th>Value type</th><th>Presentation</th></tr>
+<tr><td><code>bool</code></td><td><code>true</code> / <code>false</code></td></tr>
+<tr><td><code>string</code></td><td>the string</td></tr>
+<tr><td><code>char</code></td><td>the character</td></tr>
+<tr><td><code>float32</code>, <code>float64</code></td><td>decimal (<code>%f</code>; array printing uses <code>%g</code>)</td></tr>
+<tr><td>signed integers</td><td>decimal</td></tr>
+<tr><td>unsigned integers</td><td>unsigned decimal</td></tr>
+<tr><td><code>int128</code> / <code>uint128</code></td><td>full 128-bit decimal (via a runtime conversion helper)</td></tr>
+<tr><td><code>arr[...]</code></td><td>recursive <code>[a, b, c]</code> form</td></tr>
+<tr><td><code>ptr</code> / <code>ref</code></td><td>the target value (handles are transparent on read)</td></tr>
+</table>
+<h3 id="69-arrays">6.9 Arrays</h3>
+<p>Array literals:</p>
+<pre><code>[1, 2, 3]                 // arr[int32]
+[&#x27;a&#x27;, &#x27;b&#x27;]                // arr[char]
+[[1, 2], [3, 4]]          // arr[arr[int32]]
+[]</code></pre>
+<ul>
+<li>The element type is inferred from the first element; an empty literal is <code>arr[int32]</code>.</li>
+<li>Every element must be compatible with the first element's type.</li>
+<li>An array literal allocates heap storage; the resulting value is a descriptor.</li>
+</ul>
+<p>Array indexing:</p>
+<pre><code>values[0]
+matrix[1][0]</code></pre>
+<ul>
+<li>The base must be an array and the index must be an integer.</li>
+<li>Indexing is bounds-checked at runtime. Out-of-bounds access prints <code>Array index out of bounds</code> to stderr and exits with status 1.</li>
+<li>Negative indices are out of bounds.</li>
+</ul>
+<p><code>.len</code>:</p>
+<pre><code>int32 n = values.len;</code></pre>
+<p><code>.len</code> is available only on arrays and has type <code>int32</code>.</p>
+<h3 id="610-function-calls">6.10 Function calls</h3>
+<pre><code>getScores()
+example.isTrue(false)
+io.printf(&quot;hello {}&quot;, name)</code></pre>
+<ul>
+<li>Local functions are called by plain name.</li>
+<li>Exported module functions are called as <code>module.name</code>.</li>
+<li>Arity and argument types are checked exactly (with literal/constant allowances).</li>
+<li><code>io.printf</code> and <code>io.input</code> are compiler/runtime intrinsics.</li>
+</ul>
+<hr>
+<h2 id="7-literals-and-conversions">7. Literals and conversions</h2>
+<h3 id="71-integer-literals">7.1 Integer literals</h3>
+<p>An integer literal is typed by its value:</p>
+<ol>
+<li><code>int32</code> if it fits,</li>
+<li>otherwise <code>int64</code> if it fits,</li>
+<li>otherwise <code>int128</code>.</li>
+</ol>
+<p>In an explicitly typed integer context (<code>int8 x = ...</code>, a parameter, a return, an array element, an assignment), a <em>constant integer expression</em> is accepted and range-checked against the destination type. A constant integer expression is built from integer literals, <code>-</code>, <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>%</code>, parentheses, and integer casts.</p>
+<p>Examples:</p>
+<pre><code>int8 ok = 100;          // accepted and range-checked
+int8 bad = 300;         // error: does not fit in Int8
+uint8 bad = -1;         // error: cannot be negative for unsigned type Uint8
+int32 sum = 2 + 3 * 4;  // constant-folded by the compiler</code></pre>
+<p>Unsigned literals are range-checked against the target type. Values above <code>i128::MAX</code> are tracked as unsigned literals and require <code>uint128</code>; they cannot initialize signed types.</p>
+<h3 id="72-float-literals">7.2 Float literals</h3>
+<p>A float literal has type <code>float64</code>. It may initialize or be assigned to <code>float32</code> or <code>float64</code>; no narrowing diagnostic is emitted.</p>
+<h3 id="73-character-literals">7.3 Character literals</h3>
+<p>A character literal has type <code>char</code>. In a <code>char</code> context its numeric value must be in 0–255.</p>
+<h3 id="74-strings">7.4 Strings</h3>
+<p>A plain string has type <code>string</code>. An interpolated string also has type <code>string</code>.</p>
+<h3 id="75-booleans">7.5 Booleans</h3>
+<p><code>true</code> and <code>false</code> have type <code>bool</code>.</p>
+<h3 id="76-conversion-policy">7.6 Conversion policy</h3>
+<ul>
+<li>Between two <strong>typed values</strong> of different types, no implicit conversion is allowed. Use an explicit <code>as</code> cast.</li>
+<li>Numeric literals and constant integer expressions may adapt to an explicitly typed integer destination, after range checking.</li>
+<li>Float literals may adapt to <code>float32</code>/<code>float64</code>.</li>
+</ul>
+<hr>
+<h2 id="8-arrays">8. Arrays</h2>
+<h3 id="81-runtime-representation">8.1 Runtime representation</h3>
+<p>Generated C uses:</p>
+<pre><code>typedef struct {
+    void  *data;
+    size_t len;
+    size_t elem_size;
+    int32_t kind;
+} cyz_array;</code></pre>
+<p><code>kind</code> is a tag used to print elements and nested arrays correctly. Storage is allocated on the heap with <code>malloc</code>.</p>
+<h3 id="82-value-semantics">8.2 Value semantics</h3>
+<ul>
+<li>Array values are copied as descriptors: <code>arr[int32] b = a;</code> copies <code>data</code>, <code>len</code>, <code>elem_size</code>, and <code>kind</code>.</li>
+<li>The underlying storage is <strong>shared</strong>. Mutating <code>b[0]</code> is visible through <code>a</code>.</li>
+<li>Passing an array to a function passes the descriptor by value; storage is shared.</li>
+<li>Returning an array returns the descriptor; the heap storage survives because it is never freed.</li>
+</ul>
+<h3 id="83-no-destruction">8.3 No destruction</h3>
+<p>There is no array <code>free</code>/<code>destroy</code> operation and arrays are not part of the pointer/reference lifetime rules. Array storage is intentionally leaked for the lifetime of the process.</p>
+<h3 id="84-length">8.4 Length</h3>
+<p>The length is stored in the descriptor and exposed as <code>.len</code> (<code>int32</code>). It does not change; there is no <code>push</code>, <code>pop</code>, or concatenation.</p>
+<h3 id="85-printing">8.5 Printing</h3>
+<p>Interpolating or <code>io.printf</code>-ing an array produces a bracketed, comma-separated, recursively formatted list, for example <code>[1, 2, 3]</code> or <code>[[1, 2], [3, 4]]</code>.</p>
+<h3 id="86-current-limitations">8.6 Current limitations</h3>
+<ul>
+<li>Empty array literals are typed by the declared element type, e.g. <code>arr[int32] a = [];</code>.</li>
+<li>128-bit array elements are printed with full precision through the runtime formatter.</li>
+</ul>
+<hr>
+<h2 id="9-pointers-and-references">9. Pointers and references</h2>
+<h3 id="91-declaration">9.1 Declaration</h3>
+<pre><code>int32 x = 1;
+
+ptr int32 p -&gt; x;   // pointer handle to x
+ref int32 r -&gt; x;   // reference handle to x</code></pre>
+<ul>
+<li>The target must be written as a single identifier.</li>
+<li>The declared element type must exactly match the target's type.</li>
+<li>For ordinary local targets, the target must be declared in the <strong>same scope</strong> as the handle and must be definitely initialized.</li>
+<li>A <code>global</code> target may be targeted from any scope and must be initialized.</li>
+<li>Handles cannot target other handles.</li>
+<li>Handles are immutable in their target: there is no retargeting operation.</li>
+</ul>
+<h3 id="92-transparency">9.2 Transparency</h3>
+<p>Reading a handle yields the target's current value:</p>
+<pre><code>io.printf(&quot;{p}&quot;);   // prints x</code></pre>
+<p>Assigning to a handle writes through to the target:</p>
+<pre><code>p = 42;             // x becomes 42</code></pre>
+<p>The same is true for references. <code>ptr</code> and <code>ref</code> currently have identical runtime behavior (both are emitted as C pointers); the distinction is documentary and is checked in <code>unptr</code>/<code>unref</code>.</p>
+<h3 id="93-destruction">9.3 Destruction</h3>
+<pre><code>unptr int32 p -&gt; x;
+unref int32 r -&gt; x;</code></pre>
+<ul>
+<li><code>unptr</code> must name a pointer, and <code>unref</code> must name a reference.</li>
+<li>The type and target identifier must match the declaration exactly.</li>
+<li>Destruction must occur in the handle's declaration scope.</li>
+<li>A handle cannot be destroyed twice on the same path.</li>
+<li>Destroying a handle does not destroy or modify its target.</li>
+<li><code>unptr</code>/<code>unref</code> cannot be applied to global variables.</li>
+<li>Handle parameters (<code>void f(ptr int32 q)</code>) are not required to be destroyed inside the callee.</li>
+</ul>
+<h3 id="94-variable-release-unvar">9.4 Variable release (<code>unvar</code>)</h3>
+<pre><code>string s = io.input();
+unvar string s;          // invalidates s and frees its owned storage</code></pre>
+<ul>
+<li><code>unvar</code> names a <strong>local</strong> variable and an exact type; globals and handles are rejected.</li>
+<li>Every live pointer/reference whose target is that variable must be destroyed first with <code>unptr</code>/<code>unref</code>.</li>
+<li>A variable cannot be <code>unvar</code>red twice on the same path.</li>
+<li>Reads, assignments, and new pointer/reference targets using a released variable are compile errors.</li>
+<li>Heap-backed strings and array data are freed immediately. Scalar variables only lose their binding. Arrays assigned to another variable share storage, so <code>unvar</code> must only be used when no other variable still aliases the value.</li>
+</ul>
+<h3 id="95-lifetime-and-usage-rules">9.5 Lifetime and usage rules</h3>
+<p>The analyzer enforces these rules:</p>
+<ol>
+<li>A pointer/reference handle lives only in its declaration scope.</li>
+<li>Every reachable path out of that scope must destroy the handle.</li>
+<li>Every <code>return</code> must have destroyed all outstanding handles on that path.</li>
+<li>A handle must be <strong>meaningfully used</strong> on every path where it is destroyed: reading its value, assigning through it, or passing it to a <code>ptr</code>/<code>ref</code> parameter.</li>
+<li>A handle cannot outlive its target (enforced structurally by the same-scope rule for local targets and by scope exit for global targets).</li>
+<li>A handle targeting a global may be used from any scope, but must still be destroyed before its own scope exits.</li>
+<li>Destroying a handle never destroys a global variable.</li>
+</ol>
+<h3 id="95-parameters">9.5 Parameters</h3>
+<pre><code>void show(ptr int32 q) {
+    io.printf(&quot;{q}\n&quot;);
+}
+
+void bump(ref int32 r) {
+    r = r + 1;
+}</code></pre>
+<ul>
+<li>A handle parameter has type <code>ptr T</code> or <code>ref T</code>.</li>
+<li>Passing a matching handle identifier passes the underlying pointer; this counts as a meaningful use in the caller.</li>
+<li>Handle parameters are initialized and are not subject to the destroy requirement.</li>
+<li>Calling a <code>ptr</code> parameter with a <code>ref</code> handle (or vice versa) is a type mismatch.</li>
+</ul>
+<hr>
+<h2 id="10-modules-includes-and-exports">10. Modules, includes, and exports</h2>
+<h3 id="101-include-syntax">10.1 Include syntax</h3>
+<pre><code>include io;
+include example.cyz;
+include vendor/math.cyz;</code></pre>
+<p>The include name may contain identifiers, <code>.</code>, and <code>/</code>.</p>
+<h3 id="102-resolution-order">10.2 Resolution order</h3>
+<p>For an include name <code>name</code>, the compiler tries, in order:</p>
+<ol>
+<li><code>&lt;directory of the including file&gt;/&lt;name&gt;</code></li>
+<li><code>&lt;main file directory&gt;/&lt;name&gt;</code></li>
+<li>each <code>-I &lt;dir&gt;/&lt;name&gt;</code></li>
+<li><code>&lt;main file directory&gt;/stdlib/&lt;name&gt;</code></li>
+<li><code>&lt;current working directory&gt;/stdlib/&lt;name&gt;</code></li>
+<li><code>&lt;current working directory&gt;/&lt;name&gt;</code></li>
+<li><code>&lt;ancestor of the compiler executable&gt;/stdlib/&lt;name&gt;</code> and <code>&lt;ancestor&gt;/&lt;name&gt;</code>, walking up to four ancestors</li>
+<li>If <code>name</code> has no extension, all of the above with <code>&lt;name&gt;.cyz</code> appended.</li>
+</ol>
+<p>The first existing path wins. Exact names are tried before <code>.cyz</code>-appended names.</p>
+<h3 id="103-io">10.3 <code>io</code></h3>
+<p><code>io</code> is a compiler-provided module. Its members are available even without an explicit <code>include io;</code> for backward compatibility, and <code>stdlib/io.cyz</code> documents/exports them.</p>
+<h3 id="104-module-identity-and-cycles">10.4 Module identity and cycles</h3>
+<ul>
+<li>Included files are identified by canonical path.</li>
+<li>Including the same canonical file twice is a no-op.</li>
+<li>Including a file that is already on the active include stack is an error; the diagnostic prints the include chain (<code>a.cyz -&gt; b.cyz -&gt; a.cyz</code>).</li>
+<li>The <em>module stem</em> is the file stem of the include string (<code>vendor/math.cyz</code> → <code>math</code>). Two different canonical files with the same stem are a module-name collision.</li>
+</ul>
+<h3 id="105-exports-and-privacy">10.5 Exports and privacy</h3>
+<pre><code>// math.cyz
+export add;
+int helper() { return 40; }
+int add(int32 a, int32 b) { return a + b + helper(); }</code></pre>
+<ul>
+<li>Only functions named by an <code>export</code> item are accessible to importers, using <code>module.function(...)</code>.</li>
+<li>Non-exported functions are private to the module. They cannot be called as <code>module.name</code>. Internal calls are rewritten to the namespaced C name.</li>
+<li>In generated C, every module function is namespaced as <code>&lt;stem&gt;_&lt;name&gt;</code>, whether exported or private.</li>
+<li>Exporting an unknown name is currently accepted but has no effect.</li>
+</ul>
+<h3 id="106-globals-across-modules">10.6 Globals across modules</h3>
+<ul>
+<li><code>global</code> variables declared at file scope in an included file are visible by plain name in the importer.</li>
+<li>The compiler does not support <code>module.global</code> access.</li>
+<li>Only file-scope <code>global</code> declarations cross module boundaries. Ordinary top-level variables and top-level statements in included files are not exported.</li>
+</ul>
+<h3 id="107-program-entry-and-top-level-code">10.7 Program entry and top-level code</h3>
+<ul>
+<li>If the program defines <code>int main()</code>, it is the entry point.</li>
+<li>File-scope globals with constant initializers are emitted as C globals.</li>
+<li>File-scope globals with non-constant initializers are initialized at the start of <code>main</code>.</li>
+<li>If <strong>no</strong> <code>main</code> exists, the compiler synthesizes one that runs file-scope global initializers, then top-level ordinary declarations and statements in source order, and returns 0.</li>
+<li>If a <code>main</code> exists, top-level ordinary declarations and statements in the main file are <strong>not</strong> executed. Declare them inside <code>main</code> or make them <code>global</code>.</li>
+</ul>
+<hr>
+<h2 id="11-data-flow-analysis">11. Data-flow analysis</h2>
+<p>Semantic analysis is path-sensitive. For each program point it tracks:</p>
+<pre><code>Flow {
+    reachable:   bool,
+    initialized: set of symbol ids,
+    destroyed:   set of symbol ids,
+    used:        set of symbol ids,
+}</code></pre>
+<p>Rules:</p>
+<ul>
+<li><strong>Reads</strong> require the symbol to be definitely initialized.</li>
+<li><strong>Initializers</strong> are checked before marking the variable initialized.</li>
+<li><strong>Branch merge</strong> (<code>if</code>/<code>else</code>): <code>initialized</code> and <code>destroyed</code> are intersected; <code>used</code> is unioned.</li>
+<li><strong>Missing <code>else</code></strong>: the fall-through path is merged with the then-branch.</li>
+<li><strong>Constant condition</strong>: only the reachable branch is analyzed.</li>
+<li><strong>Loops</strong>: after the loop, <code>initialized</code>/<code>destroyed</code> are the intersection of the entry facts and the facts after one iteration; <code>used</code> is unioned.</li>
+<li><strong>Return</strong>: checks all outstanding handles for destruction and meaningful use, then marks the path unreachable.</li>
+<li><strong>Unreachable code</strong>: the first unreachable statement in a block produces one warning; the rest of that block is skipped.</li>
+<li><strong>Scope exit</strong>: checks every handle declared in that scope on every reachable path.</li>
+</ul>
+<p>Known gaps:</p>
+<ul>
+<li>Falling off the end of a non-<code>void</code> function is not diagnosed.</li>
+<li>The <code>used</code> requirement is per handle, not per path in a fine-grained way; a use on any merged path satisfies it.</li>
+<li>Because loop bodies share the enclosing scope, a variable declared only in a loop body is considered declared after the loop, while its C lifetime ends with the loop body.</li>
+</ul>
+<hr>
+<h2 id="12-evaluation-semantics">12. Evaluation semantics</h2>
+<ul>
+<li>Expressions follow C evaluation order for operands (the compiler does not reorder or short-circuit beyond what the emitted C operator does).</li>
+<li>Integer arithmetic is performed in the operand type's C representation. Overflow wraps according to the C implementation's behavior for unsigned types and is undefined for signed types.</li>
+<li>Division or modulo by zero at runtime follows C behavior (undefined / trap).</li>
+<li>Array literals evaluate their elements left to right, then allocate and copy.</li>
+<li>Function arguments are emitted left to right in the C call; the C compiler's evaluation order rules then apply.</li>
+<li><code>io.printf</code> formatting:</li>
+<li><code>{expr}</code> and <code>{}</code> placeholders are compiled to C <code>printf</code> format specifiers chosen from the static type of the expression.</li>
+<li>Literal <code>%</code> in interpolated/placeholder format text is escaped as <code>%%</code>.</li>
+<li>Interpolated strings used outside <code>io.printf</code> are built with <code>cyz_format</code>, which allocates a new string.</li>
+<li><code>io.input()</code> reads a line from stdin (up to 4095 bytes), strips a trailing newline, and returns a newly allocated string.</li>
+<li><code>const</code> is enforced by the analyzer; it does not imply compile-time evaluation.</li>
+</ul>
+<hr>
+<h2 id="13-diagnostics">13. Diagnostics</h2>
+<h3 id="131-format">13.1 Format</h3>
+<pre><code>path/to/file.cyz:12:5: error: message
+  note: additional context</code></pre>
+<p>Warnings use <code>warning:</code> and do not stop compilation.</p>
+<h3 id="132-categories">13.2 Categories</h3>
+<ul>
+<li><strong>Lexer/parser</strong>: unexpected characters, unterminated strings/comments/chars, unexpected tokens, malformed declarations.</li>
+<li><strong>Semantic</strong>: undefined names, scope violations, type mismatches, literal range errors, duplicate declarations, invalid casts, invalid pointer/reference operations, defnite assignment/destruction failures, module/member errors, include cycles/collisions.</li>
+<li><strong>Codegen</strong>: missing includes, unreadable files, include cycles.</li>
+<li><strong>Driver</strong>: bad CLI options, missing values, conflicting flags, locale errors, failed C compiler invocation.</li>
+</ul>
+<h3 id="133-localization">13.3 Localization</h3>
+<p>All user-facing messages live in <code>src/messages.rs</code>. The active locale is selected by <code>CYZ_LANG</code> or <code>--lang</code>. Supported values: <code>en</code>, <code>es</code>.</p>
+<h3 id="134-runtime-failures">13.4 Runtime failures</h3>
+<ul>
+<li>Array bounds: <code>Array index out of bounds</code> on stderr, exit code 1.</li>
+<li>Allocation failure: <code>out of memory</code> on stderr, exit code 1.</li>
+</ul>
+<hr>
+<h2 id="14-limitations">14. Limitations</h2>
+<p>The following are <strong>not</strong> implemented and are not specified by the current language:</p>
+<ul>
+<li>Pointer arithmetic and explicit address-of (<code>&amp;</code>) / dereference (<code>*</code>) expressions. Use <code>ptr</code>/<code>ref</code> declarations with <code>-&gt; target</code> plus <code>unptr</code>/<code>unref</code> instead.</li>
+<li>Overflow/underflow diagnostics for runtime arithmetic. Literal ranges are checked, but wrapping results at runtime are not reported.</li>
+<li>Automatic reference counting for heap-backed values. <code>unvar</code> frees a value explicitly, but arrays copied by assignment share storage, so the programmer must release only the last alias. Internal arena allocations are still freed at process exit.</li>
+<li>C symbol isolation for top-level names that are not in modules; a name colliding with a libc symbol (for example <code>log</code> or <code>printf</code>) can produce a C compiler error.</li>
+<li>Debug information beyond C <code>#line</code> directives and the compiler's <code>-g -O0</code> output.</li>
+</ul>
+<p>Implemented extensions are documented in <a href="language.html">Language overview</a> and include structs, unions, enums, type aliases, generics, traits/impls, methods, pattern matching, exception handling, richer control flow, operator overloading, user literals, the package manager and manifest builds, module-qualified globals, array growth/slicing, return-completeness checking, and full 128-bit formatting.</p>
+<p>Language extension proposals should update this document together with the parser, analyzer, code generator, and tests.</p>
+    </main>
+</div>
+
+<footer>
+    <a class="github" href="https://github.com/andy64lol/Cyz" aria-label="Cyz on GitHub" title="Cyz on GitHub"><svg role="img" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" /></svg></a>
+    <span>Cyz &middot; MIT License</span>
+</footer>
+
+<script src="../search.js" defer></script>
+</body>
+</html>

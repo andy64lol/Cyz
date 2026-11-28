@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+    <meta name="theme-color" content="#4a90e2">
+    <title>io - Cyz</title>
+    <link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<header>
+    <div class="wrap header-inner">
+        <img class="logo" src="../../assets/cyz.svg" alt="Cyz logo" width="48" height="48">
+        <div class="header-text">
+            <h1><a href="../../index.html">Cyz</a></h1>
+            <p>Documentation</p>
+        </div>
+    </div>
+</header>
+
+<div class="layout">
+    <nav class="sidebar">
+<h3 class="sidebar-group-title">Overview</h3><ul class="sidebar-group">
+<li><a href="../index.html">README</a></li>
+</ul>
+<h3 class="sidebar-group-title">Getting started</h3><ul class="sidebar-group">
+<li><a href="../install.html">install</a></li>
+<li><a href="../CLI.html">CLI</a></li>
+<li><a href="../language.html">language</a></li>
+<li><a href="../errorlist.html">errorlist</a></li>
+<li><a href="../language-server.html">language-server</a></li>
+</ul>
+<h3 class="sidebar-group-title">Language guides</h3><ul class="sidebar-group">
+<li><a href="../types.html">types</a></li>
+<li><a href="../functions.html">functions</a></li>
+<li><a href="../control-flow.html">control-flow</a></li>
+<li><a href="../classes.html">classes</a></li>
+<li><a href="../memory.html">memory</a></li>
+<li><a href="../modules.html">modules</a></li>
+<li><a href="../strings.html">strings</a></li>
+</ul>
+<h3 class="sidebar-group-title">Reference</h3><ul class="sidebar-group">
+<li><a href="../spec.html">spec</a></li>
+<li><a href="../semantics.html">semantics</a></li>
+<li><a href="../limitations.html">limitations</a></li>
+</ul>
+<h3 class="sidebar-group-title">Standard Library</h3><ul class="sidebar-group">
+<li><a href="index.html">All modules</a></li>
+<li><a href="arrays.html">arrays</a></li>
+<li><a href="bits.html">bits</a></li>
+<li><a href="compress.html">compress</a></li>
+<li><a href="crypto.html">crypto</a></li>
+<li><a href="csv.html">csv</a></li>
+<li><a href="encoding.html">encoding</a></li>
+<li><a href="fileio.html">fileio</a></li>
+<li><a href="fs.html">fs</a></li>
+<li><a href="hash.html">hash</a></li>
+<li><a href="io.html" class="active">io</a></li>
+<li><a href="json.html">json</a></li>
+<li><a href="math.html">math</a></li>
+<li><a href="net.html">net</a></li>
+<li><a href="path.html">path</a></li>
+<li><a href="process.html">process</a></li>
+<li><a href="random.html">random</a></li>
+<li><a href="raylib.html">raylib</a></li>
+<li><a href="regex.html">regex</a></li>
+<li><a href="runtime.html">runtime</a></li>
+<li><a href="sqlite.html">sqlite</a></li>
+<li><a href="strings.html">strings</a></li>
+<li><a href="text.html">text</a></li>
+<li><a href="time.html">time</a></li>
+<li><a href="tui.html">tui</a></li>
+</ul>
+    </nav>
+    <main class="doc">
+        <div class="breadcrumb">
+            <a href="../../index.html">Home</a>
+            <a href="../../docs/stdlib/index.html">Standard Library</a>
+            <span>io</span>
+        </div>
+        <div class="search-bar" data-search-index="../../search-index.json" data-site-root="../../">
+            <label class="visually-hidden" for="docs-search">Search documentation</label>
+            <input id="docs-search" type="search" placeholder="Search documentation..." aria-label="Search documentation" autocomplete="off">
+            <div class="search-results" aria-live="polite"></div>
+        </div>
+<h1 id="io"><code>io</code></h1>
+<p>Source: <a href="https://github.com/andy64lol/Cyz/blob/main/stdlib/io.cyz"><code>stdlib/io.cyz</code></a>.</p>
+<pre><code>include io;
+
+io.printf(&quot;Hello {name}\n&quot;);
+string line = io.input();</code></pre>
+<h2 id="ioprintf"><code>io.printf(...)</code></h2>
+<p>Prints formatted/interpolated output to standard output.</p>
+<p>Supported forms:</p>
+<pre><code>io.printf(&quot;plain text\n&quot;);
+io.printf(&quot;{name}\n&quot;);                 // interpolation
+io.printf(&quot;sum = {a + b}\n&quot;);          // expression interpolation
+io.printf(&quot;value: {}\n&quot;, name);        // positional placeholder + argument
+io.printf(&quot;%d\n&quot;, n);                  // C-style pass-through (no {})</code></pre>
+<p>Formatting rules:</p>
+<ul>
+<li><code>{expr}</code> is formatted according to the static type of <code>expr</code>.</li>
+<li><code>{}</code> consumes the next extra argument; unmatched <code>{}</code> is printed literally.</li>
+<li>Literal <code>%</code> in interpolated text is escaped.</li>
+<li>Booleans print <code>true</code> / <code>false</code>.</li>
+<li>Arrays print recursively as <code>[a, b, c]</code>.</li>
+<li>Pointers and references print their target values.</li>
+<li><code>int128</code>/<code>uint128</code> are printed with full precision by the runtime formatter.</li>
+<li>Floats use <code>%f</code>; array elements use <code>%g</code>.</li>
+</ul>
+<p>If the first argument is a plain string with no interpolation and no <code>{}</code>, remaining arguments are passed through to C <code>printf</code>. This is an escape hatch: the string must then contain valid C format specifiers.</p>
+<h2 id="ioinput---string"><code>io.input() -&gt; string</code></h2>
+<p>Reads one line from standard input, strips the trailing newline, and returns a newly allocated <code>string</code>. The buffer is limited to 4095 bytes per call.</p>
+<pre><code>string name = io.input();
+io.printf(&quot;Hello {name}\n&quot;);</code></pre>
+<p><a href="index.html">← Stdlib index</a></p>
+    </main>
+</div>
+
+<footer>
+    <a class="github" href="https://github.com/andy64lol/Cyz" aria-label="Cyz on GitHub" title="Cyz on GitHub"><svg role="img" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" /></svg></a>
+    <span>Cyz &middot; MIT License</span>
+</footer>
+
+<script src="../../search.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+    <meta name="theme-color" content="#4a90e2">
+    <title>Semantic Rules - Cyz</title>
+    <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header>
+    <div class="wrap header-inner">
+        <img class="logo" src="../assets/cyz.svg" alt="Cyz logo" width="48" height="48">
+        <div class="header-text">
+            <h1><a href="../index.html">Cyz</a></h1>
+            <p>Documentation</p>
+        </div>
+    </div>
+</header>
+
+<div class="layout">
+    <nav class="sidebar">
+<h3 class="sidebar-group-title">Overview</h3><ul class="sidebar-group">
+<li><a href="index.html">README</a></li>
+</ul>
+<h3 class="sidebar-group-title">Getting started</h3><ul class="sidebar-group">
+<li><a href="install.html">install</a></li>
+<li><a href="CLI.html">CLI</a></li>
+<li><a href="language.html">language</a></li>
+<li><a href="errorlist.html">errorlist</a></li>
+<li><a href="language-server.html">language-server</a></li>
+</ul>
+<h3 class="sidebar-group-title">Language guides</h3><ul class="sidebar-group">
+<li><a href="types.html">types</a></li>
+<li><a href="functions.html">functions</a></li>
+<li><a href="control-flow.html">control-flow</a></li>
+<li><a href="classes.html">classes</a></li>
+<li><a href="memory.html">memory</a></li>
+<li><a href="modules.html">modules</a></li>
+<li><a href="strings.html">strings</a></li>
+</ul>
+<h3 class="sidebar-group-title">Reference</h3><ul class="sidebar-group">
+<li><a href="spec.html">spec</a></li>
+<li><a href="semantics.html" class="active">semantics</a></li>
+<li><a href="limitations.html">limitations</a></li>
+</ul>
+<h3 class="sidebar-group-title">Standard Library</h3><ul class="sidebar-group">
+<li><a href="stdlib/index.html">All modules</a></li>
+<li><a href="stdlib/arrays.html">arrays</a></li>
+<li><a href="stdlib/bits.html">bits</a></li>
+<li><a href="stdlib/compress.html">compress</a></li>
+<li><a href="stdlib/crypto.html">crypto</a></li>
+<li><a href="stdlib/csv.html">csv</a></li>
+<li><a href="stdlib/encoding.html">encoding</a></li>
+<li><a href="stdlib/fileio.html">fileio</a></li>
+<li><a href="stdlib/fs.html">fs</a></li>
+<li><a href="stdlib/hash.html">hash</a></li>
+<li><a href="stdlib/io.html">io</a></li>
+<li><a href="stdlib/json.html">json</a></li>
+<li><a href="stdlib/math.html">math</a></li>
+<li><a href="stdlib/net.html">net</a></li>
+<li><a href="stdlib/path.html">path</a></li>
+<li><a href="stdlib/process.html">process</a></li>
+<li><a href="stdlib/random.html">random</a></li>
+<li><a href="stdlib/raylib.html">raylib</a></li>
+<li><a href="stdlib/regex.html">regex</a></li>
+<li><a href="stdlib/runtime.html">runtime</a></li>
+<li><a href="stdlib/sqlite.html">sqlite</a></li>
+<li><a href="stdlib/strings.html">strings</a></li>
+<li><a href="stdlib/text.html">text</a></li>
+<li><a href="stdlib/time.html">time</a></li>
+<li><a href="stdlib/tui.html">tui</a></li>
+</ul>
+    </nav>
+    <main class="doc">
+        <div class="breadcrumb">
+            <a href="../index.html">Home</a>
+            <a href="../docs/stdlib/index.html">Standard Library</a>
+            <span>Semantic Rules</span>
+        </div>
+        <div class="search-bar" data-search-index="../search-index.json" data-site-root="../">
+            <label class="visually-hidden" for="docs-search">Search documentation</label>
+            <input id="docs-search" type="search" placeholder="Search documentation..." aria-label="Search documentation" autocomplete="off">
+            <div class="search-results" aria-live="polite"></div>
+        </div>
+<h1 id="semantic-rules">Semantic Rules</h1>
+<p>The compiler performs semantic analysis before code generation. This document describes the rules enforced by the current implementation. See <a href="spec.html">the specification</a> for the grammar and type system.</p>
+<h2 id="1-symbol-table-and-scopes">1. Symbol table and scopes</h2>
+<p>The analyzer tracks variables, parameters, globals, functions, pointers, and references across lexical scopes. Every declaration receives a unique symbol id used by the data-flow analysis.</p>
+<ul>
+<li>Duplicate declarations in the same scope are rejected.</li>
+<li>Duplicate functions or globals at file scope are rejected.</li>
+<li>A function name and a global name share the file-scope namespace.</li>
+</ul>
+<h2 id="2-scope-visibility">2. Scope visibility</h2>
+<ul>
+<li><strong>Ordinary variables</strong> are visible from their declaration to the end of their scope, including nested blocks, <code>if</code> bodies, and loop bodies. Parameters follow the same rule. Declarations inside a nested scope are not visible after that scope ends.</li>
+<li><strong><code>global</code> variables</strong> are visible everywhere: nested scopes, functions, and included files.</li>
+<li>Parameters are declared in the function's outer scope together with the function body's top-level statements.</li>
+<li>Block <code>{ ... }</code> and <code>if</code>/<code>else</code> bodies introduce scopes.</li>
+<li>Top-level ordinary declarations and statements are not visible inside functions and are not executed when a <code>main</code> function exists.</li>
+</ul>
+<p>Example:</p>
+<pre><code>int main() {
+    int32 outer = 1;
+    if (true) {
+        int32 inner = outer; // error: outer is not accessible here
+    }
+    return 0;
+}</code></pre>
+<p>Use <code>global</code> when a value must cross a scope boundary.</p>
+<h2 id="3-exact-static-typing">3. Exact static typing</h2>
+<p>Types are checked for exact equality (after mapping <code>int</code> to <code>int32</code>) in:</p>
+<ul>
+<li>variable initializers,</li>
+<li>assignments,</li>
+<li>return values,</li>
+<li>function arguments,</li>
+<li>conditions,</li>
+<li>binary operands,</li>
+<li>array elements.</li>
+</ul>
+<p>There are no implicit conversions between typed values, no subtyping, and no widening rules. <code>int32</code> and <code>int64</code> are distinct types even though both are integers. Use an explicit <code>as</code> cast.</p>
+<p><code>void</code> is a valid type only in positions where no value is expected.</p>
+<h2 id="4-numeric-literal-rules">4. Numeric literal rules</h2>
+<p>Integer literals are typed by value:</p>
+<ol>
+<li><code>int32</code> if the value fits,</li>
+<li>otherwise <code>int64</code>,</li>
+<li>otherwise <code>int128</code>.</li>
+</ol>
+<p>A numeric literal or a <strong>constant integer expression</strong> may be used in an explicitly typed integer context. The analyzer evaluates the constant and checks the destination range:</p>
+<pre><code>int8 a = 100;         // ok
+int8 b = 300;         // error: does not fit in Int8
+uint8 c = -1;         // error: cannot be negative for an unsigned type
+int32 d = 2 + 3 * 4;  // ok, folded</code></pre>
+<p>Constant integer expressions consist of integer literals, unary <code>-</code>, <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>%</code>, parentheses, and integer casts.</p>
+<p><code>uint128</code> range checking is limited to <code>i128::MAX</code> because the analyzer uses <code>i128</code>.</p>
+<p>Float literals have type <code>float64</code> and may initialize/assign to <code>float32</code> or <code>float64</code>.</p>
+<p>Character literals must fit in 0–255 when used in a <code>char</code> context.</p>
+<h2 id="5-explicit-casts-as">5. Explicit casts (<code>as</code>)</h2>
+<p>A cast is accepted when:</p>
+<ul>
+<li>the source and destination types are equal,</li>
+<li>both are numeric,</li>
+<li>one is <code>char</code> and the other is an integer,</li>
+<li>one is <code>bool</code> and the other is an integer.</li>
+</ul>
+<p>All other casts are rejected:</p>
+<pre><code>int32 n = 1;
+int64 ok = (n as int64);
+string bad = (n as string); // error</code></pre>
+<h2 id="6-definite-assignment">6. Definite assignment</h2>
+<p>The analyzer is path-sensitive. It tracks whether each symbol is initialized on <strong>all</strong> paths that can reach a program point.</p>
+<ul>
+<li>A local variable declared without an initializer is uninitialized.</li>
+<li>An initializer is analyzed before the variable becomes initialized.</li>
+<li>Parameters and initialized globals are always initialized.</li>
+<li>A variable assigned in only one branch of an <code>if</code> is not definitely initialized after the <code>if</code>.</li>
+<li>A variable assigned in both branches (or in the only reachable branch of a constant condition) is definitely initialized after the <code>if</code>.</li>
+<li>Facts after a loop are the intersection of entry facts and the facts after one iteration, because the loop may execute zero times.</li>
+<li>A <code>global</code> declared without an initializer must be assigned on all reachable paths before it is read.</li>
+</ul>
+<pre><code>global int32 g;
+
+int main() {
+    if (false) {
+        g = 1;
+    }
+    int32 x = g; // error: may be used before assignment
+    return 0;
+}</code></pre>
+<h2 id="7-pointerreference-tracking-and-lifetime-rules">7. Pointer/reference tracking and lifetime rules</h2>
+<p><code>ptr</code>/<code>ref</code> declarations are tracked with their target name and type, and are checked for destruction and meaningful use.</p>
+<p>Cyz lifetime rules:</p>
+<ol>
+<li>Variables have scope-bound lifetimes.</li>
+<li>Pointers and references must exist in the exact same scope as their targets (for non-global targets).</li>
+<li>Pointers cannot outlive their targets.</li>
+<li>References cannot outlive their targets.</li>
+<li>Pointers must be explicitly destroyed using <code>unptr</code>.</li>
+<li>References must be explicitly destroyed using <code>unref</code>.</li>
+<li>Leaving a scope with an undestroyed pointer is a compile-time error.</li>
+<li>Leaving a scope with an undestroyed reference is a compile-time error.</li>
+<li><code>unptr</code> destroys the pointer, not its target.</li>
+<li><code>unref</code> destroys the reference, not its target.</li>
+<li>Existing pointers cannot be redirected to another target.</li>
+<li>Existing references cannot be redirected to another target.</li>
+<li>To change targets, destroy the existing pointer/reference and create a new one.</li>
+<li>Assigning through a reference modifies its target's value; it does not redirect the reference.</li>
+<li>Pointers and references must be meaningfully used.</li>
+<li><code>unvar</code> releases a local variable; globals and pointer/reference handles are rejected.</li>
+<li>A variable cannot be <code>unvar</code>red while a live pointer or reference targets it.</li>
+<li>Using a variable after <code>unvar</code> is a compile-time error.</li>
+</ol>
+<p>In addition to the numbered rules, the implementation enforces:</p>
+<ul>
+<li>Every <code>return</code> must have destroyed all outstanding handles on that path.</li>
+<li>A handle cannot be destroyed twice on the same path.</li>
+<li><code>unptr</code> must name a pointer and <code>unref</code> must name a reference; the element type and target identifier must match the declaration.</li>
+<li><code>unptr</code>/<code>unref</code> must occur in the handle's declaration scope.</li>
+<li>A handle is <em>meaningfully used</em> when it is read, written through, or passed to a function parameter of matching <code>ptr</code>/<code>ref</code> type.</li>
+<li>Handle parameters (<code>void f(ptr int32 p)</code>) are initialized and are not required to be destroyed in the callee.</li>
+</ul>
+<p>Example:</p>
+<pre><code>include io;
+global int32 score = 100;
+
+int main() {
+    ptr int32 scorePtr -&gt; score;
+
+    score = 200;
+    io.printf(&quot;{scorePtr}&quot;);
+
+    unptr int32 scorePtr -&gt; score;
+    return 0;
+}</code></pre>
+<p>This is rejected:</p>
+<pre><code>int main() {
+    int32 x = 1;
+    ptr int32 p -&gt; x;
+    if (x == 1) {
+        return 0; // error: p not destroyed on this path
+    }
+    io.printf(&quot;{p}&quot;);
+    unptr int32 p -&gt; x;
+    return 0;
+}</code></pre>
+<h2 id="8-global-variable-lifetime-rules">8. Global variable lifetime rules</h2>
+<ol>
+<li>Global variables live for the entire program execution.</li>
+<li>They are accessible from any scope, including other files/modules, according to global visibility rules.</li>
+<li>Pointers and references from local scopes may target global variables.</li>
+<li>A pointer/reference targeting a global variable cannot outlive its own declared scope.</li>
+<li><code>unptr</code> and <code>unref</code> must still happen inside the handle's declaration scope.</li>
+<li>Destroying a pointer/reference never destroys the global variable.</li>
+<li>Global variables cannot be destroyed using <code>unptr</code> or <code>unref</code>.</li>
+</ol>
+<h2 id="9-arrays">9. Arrays</h2>
+<p>Arrays are runtime values with heap storage. The rules are:</p>
+<ul>
+<li><code>arr[T]</code> is an array of <code>T</code>.</li>
+<li>Array literals infer their element type from the first element; empty literals are <code>arr[int32]</code>.</li>
+<li>Every element must be compatible with the inferred element type.</li>
+<li>The index expression must be an integer; the base must be an array.</li>
+<li>Indexing is bounds-checked at runtime.</li>
+<li><code>.len</code> is valid only on arrays and has type <code>int32</code>.</li>
+<li>Assignment and function passing copy the descriptor but share storage.</li>
+<li>Arrays are not subject to pointer/reference destruction rules and are never freed.</li>
+</ul>
+<p>See <a href="stdlib/index.html">Standard library</a> for the runtime representation and printing.</p>
+<h2 id="10-modules-includes-and-visibility">10. Modules, includes, and visibility</h2>
+<ul>
+<li><code>include name;</code> loads another file. Resolution order is documented in <a href="CLI.html#include-resolution">Compiler usage</a>.</li>
+<li><code>io</code> is a compiler-provided module and remains available without an explicit include.</li>
+<li>Duplicate includes of the same canonical path are ignored.</li>
+<li>Include cycles are errors and report the chain.</li>
+<li>Two different files with the same module stem are a collision.</li>
+<li>Only functions listed in <code>export name;</code> are importable, as <code>module.name(...)</code>.</li>
+<li>Non-exported functions are private to their module and are rewritten to namespaced C names internally.</li>
+<li>File-scope <code>global</code> variables from included files are visible by plain name and as <code>module.name</code> (reads and writes through the module-qualified name are supported).</li>
+</ul>
+<h2 id="11-invalid-pointerreference-operations">11. Invalid pointer/reference operations</h2>
+<p>The compiler rejects:</p>
+<ul>
+<li>targets that are not bare identifiers,</li>
+<li>targets with the wrong type,</li>
+<li>targets that are not initialized,</li>
+<li>local targets not in the handle's declaration scope,</li>
+<li>targeting another handle,</li>
+<li>destroying a non-existent or inaccessible handle in the current scope,</li>
+<li>type, element-type, or target mismatches in <code>unptr</code>/<code>unref</code>,</li>
+<li>destroying a pointer with <code>unref</code> or a reference with <code>unptr</code>,</li>
+<li>double destruction,</li>
+<li>attempting to destroy a global variable,</li>
+<li>handles that are never meaningfully used,</li>
+<li>handles not destroyed on every reachable exit path.</li>
+</ul>
+<h2 id="12-control-flow-facts">12. Control-flow facts</h2>
+<p>The analyzer maintains:</p>
+<pre><code>Flow {
+    reachable:   bool,
+    initialized: set of symbol ids,
+    destroyed:   set of symbol ids,
+    used:        set of symbol ids,
+}</code></pre>
+<ul>
+<li>Branch merge intersects <code>initialized</code> and <code>destroyed</code>, and unions <code>used</code>.</li>
+<li>A missing <code>else</code> merges the then-branch with the fall-through path.</li>
+<li>A constant <code>true</code>/<code>false</code> condition analyzes only the reachable branch.</li>
+<li>Loops intersect entry facts with after-iteration facts.</li>
+<li><code>return</code> checks outstanding handles and marks the path unreachable.</li>
+<li>The first unreachable statement in a block emits one warning; the rest of that block is skipped.</li>
+<li>Scope exit checks all handles declared in that scope.</li>
+</ul>
+<p>Known gaps:</p>
+<ul>
+<li>A non-<code>void</code> function that falls off its end is not diagnosed.</li>
+<li>A handle used somewhere on a merged path satisfies the meaningful-use rule.</li>
+<li>Variables declared only in a loop body are considered declared after the loop by the analyzer, but C scoping ends their lifetime at the loop body; avoid relying on them after the loop.</li>
+</ul>
+<h2 id="13-diagnostics">13. Diagnostics</h2>
+<ul>
+<li>Frontend, semantic, and codegen errors include a source location (<code>filename:line:column</code>) and an explanatory message.</li>
+<li>Notes clarify the rule when useful.</li>
+<li>Warnings are printed to stderr and do not stop compilation.</li>
+<li>Messages are localized through <code>src/messages.rs</code> (<code>en</code>, <code>es</code>).</li>
+</ul>
+    </main>
+</div>
+
+<footer>
+    <a class="github" href="https://github.com/andy64lol/Cyz" aria-label="Cyz on GitHub" title="Cyz on GitHub"><svg role="img" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" /></svg></a>
+    <span>Cyz &middot; MIT License</span>
+</footer>
+
+<script src="../search.js" defer></script>
+</body>
+</html>
