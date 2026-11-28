@@ -3,14 +3,28 @@ use crate::diagnostics::Span;
 use crate::lexer::{SpannedToken, TokenKind, lex, ESC_LBRACE, ESC_RBRACE};
 use std::collections::HashMap;
 
+/// A parse failure together with the token that triggered it.
+#[derive(Debug, Clone)]
+pub struct ParseError {
+    pub message: String,
+    pub span: Span,
+}
+
+impl std::fmt::Display for ParseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
 pub struct Parser {
     toks: Vec<SpannedToken>,
     pos: usize,
     macros: HashMap<String, MacroDecl>,
+    error: Option<(String, Span)>,
 }
 
 impl Parser {
-    fn new(toks: Vec<SpannedToken>) -> Self { Self { toks, pos: 0, macros: HashMap::new() } }
+    fn new(toks: Vec<SpannedToken>) -> Self { Self { toks, pos: 0, macros: HashMap::new(), error: None } }
     fn peek_nth(&self, n: usize) -> &TokenKind {
         self.toks.get(self.pos + n).map(|t| &t.kind).unwrap_or_else(|| self.toks.last().map(|t| &t.kind).unwrap_or(&TokenKind::Eof))
     }
@@ -19,22 +33,44 @@ impl Parser {
     fn at(&self, k: &TokenKind) -> bool { std::mem::discriminant(self.peek_kind()) == std::mem::discriminant(k) }
     fn bump(&mut self) -> SpannedToken { let t = self.peek().clone(); if self.pos < self.toks.len() { self.pos += 1; } t }
     fn expect(&mut self, k: &TokenKind) -> Result<SpannedToken, String> {
-        if self.at(k) { Ok(self.bump()) } else { Err(crate::messages::parse_expected(&format!("{:?}", k), &format!("{:?}", self.peek_kind()))) }
+        if self.at(k) {
+            Ok(self.bump())
+        } else {
+            let msg = crate::messages::parse_expected(&format!("{:?}", k), &format!("{:?}", self.peek_kind()));
+            self.fail(msg)
+        }
+    }
+    /// Record the current token as the failure location before returning the message.
+    fn fail<T>(&mut self, msg: impl Into<String>) -> Result<T, String> {
+        let message = msg.into();
+        let span = self.peek().span;
+        // Backtracking can fail again at an earlier token; keep the furthest
+        // failure so diagnostics point at the token that actually broke the parse.
+        if self.error.as_ref().map_or(true, |(_, prev)| span.start >= prev.start) {
+            self.error = Some((message.clone(), span));
+        }
+        Err(message)
     }
     fn eat_ident(&mut self) -> Result<(String, Span), String> {
         let t = self.bump();
-        match t.kind { TokenKind::Ident(s) => Ok((s, t.span)), other => Err(crate::messages::parse_expected_ident(&format!("{:?}", other))) }
+        match t.kind { TokenKind::Ident(s) => Ok((s, t.span)), other => self.fail(crate::messages::parse_expected_ident(&format!("{:?}", other))) }
     }
     fn eat_if(&mut self, k: TokenKind) -> bool {
         if self.at(&k) { self.bump(); true } else { false }
     }
 }
 
-pub fn parse(toks: &[SpannedToken]) -> Result<Program, String> {
+pub fn parse(toks: &[SpannedToken]) -> Result<Program, ParseError> {
     let mut p = Parser::new(toks.to_vec());
     let mut items = Vec::new();
     while !matches!(p.peek_kind(), TokenKind::Eof) {
-        items.push(p.parse_item()?);
+        match p.parse_item() {
+            Ok(item) => items.push(item),
+            Err(_) => {
+                let (message, span) = p.error.unwrap_or_else(|| ("parse error".to_string(), toks.last().map(|t| t.span).unwrap_or_default()));
+                return Err(ParseError { message, span });
+            }
+        }
     }
     Ok(Program { items })
 }
@@ -257,7 +293,7 @@ impl Parser {
                 let t = self.bump();
                 match t.kind {
                     TokenKind::Int(s) => Some(s.parse::<i128>().map_err(|_| crate::messages::parse_bad_int(&s))?),
-                    other => return Err(crate::messages::parse_unexpected_token_expr(&format!("{:?}", other))),
+                    other => return self.fail(crate::messages::parse_unexpected_token_expr(&format!("{:?}", other))),
                 }
             } else { None };
             variants.push(EnumVariant { name: vname, value, payload, span: vspan });
@@ -312,7 +348,7 @@ impl Parser {
             let actual = self.parse_type()?;
             let tname = match first_ty {
                 Type::Named(n) => n,
-                _ => return Err(crate::messages::parse_expected_ident("trait name")),
+                _ => return self.fail(crate::messages::parse_expected_ident("trait name")),
             };
             (Some(tname), actual)
         } else {
@@ -398,10 +434,10 @@ impl Parser {
 
     fn expand_macro_expr(&mut self, name: &str, args: Vec<Expr>, _span: Span) -> Result<Expr, String> {
         let Some(m) = self.macros.get(name).cloned() else {
-            return Err(crate::messages::parse_unknown_macro(name));
+            return self.fail(crate::messages::parse_unknown_macro(name));
         };
         if m.params.len() != args.len() {
-            return Err(crate::messages::parse_macro_arity(name, m.params.len(), args.len()));
+            return self.fail(crate::messages::parse_macro_arity(name, m.params.len(), args.len()));
         }
         let map: HashMap<String, Expr> = m.params.iter().cloned().zip(args.into_iter()).collect();
         match m.body {
@@ -415,17 +451,17 @@ impl Parser {
                         return Ok(subst_expr(e, &map));
                     }
                 }
-                Err(crate::messages::parse_macro_not_expr(name))
+                self.fail(crate::messages::parse_macro_not_expr(name))
             }
         }
     }
 
     fn expand_macro_stmt(&mut self, name: &str, args: Vec<Expr>, span: Span) -> Result<Stmt, String> {
         let Some(m) = self.macros.get(name).cloned() else {
-            return Err(crate::messages::parse_unknown_macro(name));
+            return self.fail(crate::messages::parse_unknown_macro(name));
         };
         if m.params.len() != args.len() {
-            return Err(crate::messages::parse_macro_arity(name, m.params.len(), args.len()));
+            return self.fail(crate::messages::parse_macro_arity(name, m.params.len(), args.len()));
         }
         let map: HashMap<String, Expr> = m.params.iter().cloned().zip(args.into_iter()).collect();
         match m.body {
@@ -449,7 +485,7 @@ impl Parser {
                 TokenKind::Ident(s) => name.push_str(&s),
                 TokenKind::Dot => name.push('.'),
                 TokenKind::Slash => name.push('/'),
-                other => return Err(crate::messages::parse_unexpected_in_include(&format!("{:?}", other))),
+                other => return self.fail(crate::messages::parse_unexpected_in_include(&format!("{:?}", other))),
             }
         }
         let alias = if matches!(self.peek_kind(), TokenKind::As) {
@@ -478,7 +514,10 @@ impl Parser {
         let start = self.expect(&TokenKind::Extern)?.span;
         let abi = match self.peek_kind().clone() {
             TokenKind::Str(s) => { self.bump(); s }
-            _ => return Err(crate::messages::parse_expected("string ABI", &format!("{:?}", self.peek_kind()))),
+            _ => {
+                let msg = crate::messages::parse_expected("string ABI", &format!("{:?}", self.peek_kind()));
+                return self.fail(msg);
+            }
         };
         self.expect(&TokenKind::LBrace)?;
         let ret = self.parse_type()?;
@@ -607,7 +646,7 @@ impl Parser {
                     Type::Named(s)
                 }
             }
-            other => return Err(crate::messages::parse_expected_type(&format!("{:?}", other))),
+            other => return self.fail(crate::messages::parse_expected_type(&format!("{:?}", other))),
         };
         Ok(t)
     }
@@ -946,7 +985,7 @@ impl Parser {
                 } else if let Ok(v) = s.parse::<u128>() {
                     ExprKind::UInt(v)
                 } else {
-                    return Err(crate::messages::parse_bad_int(&s));
+                    return self.fail(crate::messages::parse_bad_int(&s));
                 };
                 Ok(Pattern::Literal(Expr::new(kind, t.span)))
             }
@@ -961,7 +1000,7 @@ impl Parser {
                             -s.parse::<i128>().map_err(|_| crate::messages::parse_bad_int(&s))?
                         }
                     }
-                    other => return Err(crate::messages::parse_unexpected_token_expr(&format!("{:?}", other))),
+                    other => return self.fail(crate::messages::parse_unexpected_token_expr(&format!("{:?}", other))),
                 };
                 Ok(Pattern::Literal(Expr::new(ExprKind::Int(v), start.merge(t.span))))
             }
@@ -980,15 +1019,15 @@ impl Parser {
             }
             TokenKind::True => { let t = self.bump(); Ok(Pattern::Literal(Expr::new(ExprKind::Bool(true), t.span))) }
             TokenKind::False => { let t = self.bump(); Ok(Pattern::Literal(Expr::new(ExprKind::Bool(false), t.span))) }
-            other => Err(crate::messages::parse_unexpected_token_expr(&format!("{:?}", other))),
+            other => self.fail(crate::messages::parse_unexpected_token_expr(&format!("{:?}", other))),
         }
     }
 
     fn try_parse_typed_vardecl_stmt(&mut self) -> Result<VarDecl, String> {
         let start = self.peek().span;
         let ty = self.parse_type()?;
-        let (name, _) = match self.peek_kind().clone() { TokenKind::Ident(s) => { self.bump(); (s, Span::default()) }, _ => return Err("no".into()) };
-        if matches!(self.peek_kind(), TokenKind::LParen) { return Err("func-call-like".into()); }
+        let (name, _) = match self.peek_kind().clone() { TokenKind::Ident(s) => { self.bump(); (s, Span::default()) }, _ => return Err("no".to_string()) };
+        if matches!(self.peek_kind(), TokenKind::LParen) { return Err("func-call-like".to_string()); }
         let init = if matches!(self.peek_kind(), TokenKind::Eq) { self.bump(); Some(self.parse_expr()?) } else { None };
         let end = self.expect(&TokenKind::Semi)?.span;
         Ok(VarDecl { is_const: false, is_global: false, ty, name, init, span: start.merge(end) })
@@ -1208,7 +1247,7 @@ impl Parser {
                     // Magnitudes above i128::MAX are only representable as uint128.
                     Expr::new(ExprKind::UInt(v), t.span)
                 } else {
-                    return Err(crate::messages::parse_bad_int(&s));
+                    return self.fail(crate::messages::parse_bad_int(&s));
                 };
                 self.maybe_user_literal(base, t.span)
             }
@@ -1328,7 +1367,7 @@ impl Parser {
                 let end = self.expect(&TokenKind::RBracket)?.span;
                 Ok(Expr::new(ExprKind::Array(elems), start.merge(end)))
             }
-            other => Err(crate::messages::parse_unexpected_token_expr(&format!("{:?}", other))),
+            other => self.fail(crate::messages::parse_unexpected_token_expr(&format!("{:?}", other))),
         }
     }
 

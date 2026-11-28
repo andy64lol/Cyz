@@ -1,3 +1,61 @@
+## Next milestones (P0 complete, P1–P4 planned)
+
+### P0 — correctness and usability (complete)
+
+- [x] **Parser error spans**: `ParseError` carries the furthest failure span (kept across
+      backtracking). CLI, lint, LSP, and module loading now render the offending
+      `filename:line:column` instead of the last token.
+- [x] **Nested-scope decision**: chose C-like visibility inward. Locals and parameters are
+      visible in nested blocks; inner declarations still do not escape. Analyzer, tests,
+      examples, `bench/fib.cyz`, and the scope docs were updated together.
+- [x] **Formatter quality**: `cyz fmt` is now AST-based (`src/formatter.rs`) with canonical
+      spacing/indentation; source spans preserve literal spellings. Idempotency and
+      compile-after-format tests were added.
+
+### P1 — tooling
+
+- [ ] **LSP beyond bootstrap**: `cyz lsp` currently handles initialize, diagnostics on
+      open/change, and shutdown. Add completion, hover, go-to-definition, document symbols,
+      and matching `initialize` capabilities, plus a protocol-level test harness.
+- [ ] **Lint expansion**: add unused-parameter, unreachable-code, shadowed-global, and
+      deprecated-raw-`printf` warnings with severity levels and localized messages.
+- [ ] **Cache key completeness**: the incremental build hash covers source files but not
+      compiler flags, `--cc`, or dependency versions; include them so flag changes force a
+      rebuild.
+
+### P2 — releases and packaging
+
+- [ ] **Tag-driven releases**: no git tags or GitHub Releases exist yet. Add a release
+      workflow that creates a release from `vX.Y.Z` tags with binaries, Arch packages, and
+      checksums.
+- [ ] **Pacman repo sync**: automate publishing Cyz CI artifacts into `andy-repo` so the
+      pacman version follows `Cargo.toml` instead of the manual relabeling that produced
+      `cyz-0.0.1-2`.
+- [ ] **arm64 debug symbols**: the Arch Linux ARM image does not emit a `cyz-debug` package;
+      either produce detached symbols for aarch64 or document the omission explicitly.
+- [ ] **Test matrix coverage**: `ci.yml` only tests Ubuntu; add aarch64 and macOS jobs (the
+      binary workflow already builds aarch64) while keeping the Arch package matrix.
+
+### P3 — language and runtime
+
+- [ ] **Unsigned 128-bit arithmetic**: literals now span the full `u128` range, but constant
+      folding and binary evaluation are `i128`-only; add unsigned folding/ops and tests.
+- [ ] **Multiple-error recovery**: the parser and analyzer stop at the first error. Recover
+      per statement/item and report several diagnostics in one run.
+- [ ] **Warning controls**: add `-Werror` / `--warn` flags and wire warning severity into
+      diagnostics and localization.
+- [ ] **Long-running memory policy**: the leak policy is documented but not enforced; add
+      arena cleanup hooks (per compilation/request scope) and a stress test that runs a loop
+      for many iterations without unbounded growth.
+
+### P4 — stdlib and docs
+
+- [ ] **Module conformance tests**: most stdlib modules have `.cyz` wrappers and `.so`
+      backends but no automated behavior tests; add one smoke test per module.
+- [ ] **Stdlib API reference**: document signatures, return values, and error behavior for
+      `net`, `sqlite`, `json`, `csv`, `regex`, `compress`, `crypto`, `time`, `tui`, and
+      `raylib` with runnable examples.
+
 ## Future language features
 
 - [x] **Closures / lambda expressions** and function values (non-capturing lambdas + function values).
@@ -136,7 +194,7 @@ intentionally not implemented:
 ## Verification (2026-11-28)
 
 All checklist items above were audited against the implementation. `cargo build --release`,
-`cargo test` (17 unit + 17 feature + 15 semantic tests), every `example/*.cyz`, every stdlib
+`cargo test` (17 unit + 18 feature + 17 semantic tests), every `example/*.cyz`, every stdlib
 module, and `make bench` pass.
 
 Gaps found and fixed during the audit:
@@ -148,5 +206,6 @@ Gaps found and fixed during the audit:
   cover the full `u128` range and are range-checked against the target type.
 - Every compile rebuilt and overwrote the shared `stdlib/raylib.so`, racing with concurrent
   compilers linking it; it is now refreshed only when missing and replaced atomically.
-- `bench/fib.cyz` used ordinary locals inside a nested scope, which the language rejects;
-  it now uses globals like the fibonacci example so `make bench` works.
+- `bench/fib.cyz` used ordinary locals inside a nested scope, which the language rejected;
+  P0 adopted C-like nested visibility and restored the original recursive benchmark.
+

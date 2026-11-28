@@ -43,6 +43,16 @@ fn compile_err(src: &str, name: &str, expected: &[&str]) {
 }
 
 #[test]
+fn parse_errors_report_offending_location() {
+    // The failure is on line 2; older diagnostics pointed at the final token (line 3).
+    compile_err(
+        "int32 main() {\n  int32 x = ;\n}\n",
+        "parse_span",
+        &["test.cyz:2:13:", "Unexpected token in expression"],
+    );
+}
+
+#[test]
 fn valid_examples_compile() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let out = Command::new(cyz_bin())
@@ -61,8 +71,8 @@ fn valid_examples_compile() {
 }
 
 #[test]
-fn scope_ordinary_var_not_accessible_from_nested_scope() {
-    compile_err(r#"
+fn scope_ordinary_var_visible_in_nested_scope() {
+    compile_ok(r#"
 int main() {
     int32 x = 1;
     {
@@ -70,7 +80,19 @@ int main() {
     }
     return 0;
 }
-"#, "nested_access", &["not accessible from nested scopes", "test.cyz:"]);
+"#, "nested_access");
+}
+
+#[test]
+fn scope_inner_block_variables_do_not_escape() {
+    compile_err(r#"
+int main() {
+    {
+        int32 y = 1;
+    }
+    return y;
+}
+"#, "nested_leak", &["Undefined variable 'y'", "test.cyz:"]);
 }
 
 #[test]

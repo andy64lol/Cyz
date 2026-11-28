@@ -52,9 +52,9 @@ global string message = "Hello";
 ```
 
 - Variables are mutable by default; `const` prevents assignment.
-- `global` gives explicit global visibility, including from nested scopes and other files.
-- Ordinary variables are visible **only in the exact scope where they are declared** — not
-  in nested blocks. Use `global` when a value must be shared.
+- `global` gives explicit visibility across functions, nested scopes, and other files.
+- Ordinary variables are visible in their declaring scope and all nested scopes; they do
+  not escape to an enclosing scope. Parameters behave the same way.
 - Reading a variable before it is definitely assigned is a compile error.
 
 ```cyz
@@ -107,8 +107,9 @@ for (int32 j = 0; j < 10; j += 1) {
 - A `for` initializer of the form `i = ...` implicitly declares `i` as `int32` if it is not
   already accessible.
 - Loops create their own scope (init plus body). Blocks and `if`/`else` bodies also create
-  scopes. Ordinary variables declared in an outer scope are not accessible from nested
-  scopes; use `global` to share.
+  scopes. Ordinary variables and parameters declared in an outer scope remain visible in
+  nested scopes; declarations inside a nested scope do not escape it. `global` is only
+  needed to share across functions or included files.
 - `break` and `continue` may only appear inside a loop; `break` also exits a `switch`.
 - `while`, `do ... while`, and `switch` are supported.
 

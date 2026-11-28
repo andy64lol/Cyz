@@ -359,8 +359,10 @@ impl<'a> Analyzer<'a> {
     // Lookup for reading/using a variable according to Cyz rules:
     // - explicit globals are visible everywhere
     // - ordinary variables are visible only in their exact declaration scope
+    /// Resolve a variable from the innermost scope outward, then from globals.
+    /// Ordinary locals and parameters are visible in nested blocks (C-like scoping).
     fn lookup_var(&self, name: &str, _span: Span) -> Option<&Symbol> {
-        if let Some(scope) = self.scopes.last() {
+        for scope in self.scopes.iter().rev() {
             if let Some(sym) = scope.vars.get(name) {
                 return Some(sym);
             }
@@ -2169,8 +2171,6 @@ impl<'a> Analyzer<'a> {
                     self.mark_used(name);
                 } else if self.module_names.contains(name) {
                     return;
-                } else if self.is_declared_in_outer_scope(name) {
-                    self.err_note(e.span, crate::messages::sema_var_not_accessible_nested(name), crate::messages::sema_var_not_accessible_nested_note().to_string());
                 } else {
                     self.err(e.span, crate::messages::sema_undefined_var(name));
                 }
@@ -2398,7 +2398,9 @@ impl<'a> Analyzer<'a> {
                 // type resolved in infer; nothing to check
             }
             ExprKind::Ident(name) => {
-                if self.globals.contains_key(name) && self.find_symbol_in_current_scope(name).is_none() {
+                if self.globals.contains_key(name)
+                    && self.lookup_var(name, lhs.span).map_or(true, |sym| sym.is_global)
+                {
                     let sym = self.globals.get(name).unwrap().clone();
                     if sym.is_const {
                         self.err(lhs.span, crate::messages::sema_cannot_assign_const(name));
@@ -2413,12 +2415,8 @@ impl<'a> Analyzer<'a> {
                     self.flow.initialized.insert(sym.id);
                     return;
                 }
-                let Some(sym) = self.find_symbol_in_current_scope(name).cloned() else {
-                    if self.is_declared_in_outer_scope(name) {
-                        self.err_note(lhs.span, crate::messages::sema_var_not_accessible_nested(name), crate::messages::sema_var_not_accessible_nested_note().to_string());
-                    } else {
-                        self.err(lhs.span, crate::messages::sema_undefined_var(name));
-                    }
+                let Some(sym) = self.lookup_var(name, lhs.span).cloned() else {
+                    self.err(lhs.span, crate::messages::sema_undefined_var(name));
                     return;
                 };
                 if sym.is_const {
@@ -2813,11 +2811,7 @@ impl<'a> Analyzer<'a> {
                 // type resolved in infer; nothing to check
             }
             ExprKind::Ident(name) => {
-                if let Some(sym) = self.find_symbol_in_current_scope(name) {
-                    if sym.is_const {
-                        self.err(span, crate::messages::sema_cannot_assign_const(name));
-                    }
-                } else if let Some(sym) = self.globals.get(name) {
+                if let Some(sym) = self.lookup_var(name, span) {
                     if sym.is_const {
                         self.err(span, crate::messages::sema_cannot_assign_const(name));
                     }

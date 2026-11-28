@@ -205,25 +205,25 @@ void say(string message) { io.printf("{message}\n"); }
 
 ### 4.3 Scope rules
 
-Cyz uses deliberately strict scoping:
+Cyz uses lexical scoping with C-like visibility inward and no visibility outward:
 
-1. **Ordinary variables are visible only in the exact scope where they are declared.**
-   They are not visible from nested blocks, `if` bodies, `for` bodies, or other functions.
+1. **Ordinary variables are visible from their declaration through the end of their scope**,
+   including nested blocks, `if` bodies, loop bodies, and match arms. They are not visible in
+   other functions. Declarations inside a nested scope do not escape that scope.
 2. **`global` variables are visible everywhere**, including nested scopes and included
    files.
 3. Parameters live in the function's outer scope (the same scope as the function body's
-   top-level statements).
+   top-level statements) and are visible in its nested blocks.
 4. A block `{ ... }` introduces a new lexical scope.
 5. An `if`/`else` body introduces a new lexical scope.
-6. A `for` statement does **not** introduce a scope for its body; this matches existing
-   Cyz examples. The `for` initializer also executes in the enclosing scope, and an
-   assignment-form initializer to an undeclared name implicitly declares an `int32`
-   variable there.
+6. A `for` statement introduces one scope covering its initializer, condition, post
+   expression, and body. An assignment-form initializer to an undeclared name implicitly
+   declares an `int32` variable in that scope; if the name is already accessible it is
+   assigned instead.
 7. Included files are analyzed in their own function scopes. Only exported functions and
    globals cross a module boundary (see [§10](#10-modules-includes-and-exports)).
-8. Duplicate declarations in the same scope are rejected. A local may shadow a global only
-   if the local scope lookup finds it first; ordinary shadowing of an outer-scope ordinary
-   variable is impossible because outer ordinary variables are not visible.
+8. Duplicate declarations in the same scope are rejected. A local shadows a global of the
+   same name, and a nested declaration shadows an outer ordinary variable.
 9. Top-level ordinary declarations and statements are not visible inside functions.
 
 ### 4.4 Globals declared inside functions

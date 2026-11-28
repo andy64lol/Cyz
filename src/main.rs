@@ -1,6 +1,7 @@
 mod ast;
 mod codegen;
 mod diagnostics;
+mod formatter;
 mod lexer;
 mod messages;
 mod optimize;
@@ -237,8 +238,7 @@ fn compile(a: CompileArgs) {
     let mut program = match parser::parse(&tokens) {
         Ok(p) => p,
         Err(e) => {
-            let span = tokens.last().map(|t| t.span);
-            eprintln!("{}", diagnostics::render_error(input_path, &source, span, &e, None));
+            eprintln!("{}", diagnostics::render_error(input_path, &source, Some(e.span), &e.message, None));
             std::process::exit(1);
         }
     };
@@ -922,8 +922,7 @@ fn project_command(command: &str, args: &[String]) -> ! {
         let program = match parser::parse(&tokens) {
             Ok(p) => p,
             Err(e) => {
-                let span = tokens.last().map(|t| t.span);
-                eprintln!("{}", diagnostics::render_error(&entry_str, &source, span, &e, None));
+                eprintln!("{}", diagnostics::render_error(&entry_str, &source, Some(e.span), &e.message, None));
                 std::process::exit(1);
             }
         };
@@ -1018,35 +1017,14 @@ fn run_fmt(args: &[String]) {
             std::process::exit(1);
         }
     };
-    let mut out = String::new();
-    let mut indent: usize = 0;
-    for t in &tokens {
-        if t.kind == lexer::TokenKind::Eof {
-            break;
+    let program = match parser::parse(&tokens) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("{}", diagnostics::render_error(&path, &source, Some(e.span), &e.message, None));
+            std::process::exit(1);
         }
-        let text = &source[t.span.start..t.span.end];
-        if text == "}" {
-            if !out.ends_with('\n') {
-                out.push('\n');
-            }
-            indent = indent.saturating_sub(1);
-            out.push_str(&"  ".repeat(indent));
-        }
-        out.push_str(text);
-        if text == "{" {
-            out.push('\n');
-            indent += 1;
-            out.push_str(&"  ".repeat(indent));
-        } else if text == "}" {
-            out.push('\n');
-            out.push_str(&"  ".repeat(indent));
-        } else if text == ";" {
-            out.push('\n');
-            out.push_str(&"  ".repeat(indent));
-        } else {
-            out.push(' ');
-        }
-    }
+    };
+    let out = formatter::format(&program, &source);
     if let Err(e) = fs::write(&path, &out) {
         eprintln!("{}", messages::cli_failed_write(&path, e));
         std::process::exit(1);
@@ -1080,8 +1058,7 @@ fn run_lint(args: &[String]) {
     let program = match parser::parse(&tokens) {
         Ok(p) => p,
         Err(e) => {
-            let span = tokens.last().map(|t| t.span);
-            eprintln!("{}", diagnostics::render_error(&path, &source, span, &e, None));
+            eprintln!("{}", diagnostics::render_error(&path, &source, Some(e.span), &e.message, None));
             std::process::exit(1);
         }
     };
@@ -1256,9 +1233,11 @@ fn publish_diagnostics<W: std::io::Write>(out: &mut W, uri: &str, text: &str) {
     let program = match parser::parse(&tokens) {
         Ok(p) => p,
         Err(e) => {
+            let (line, col) = diagnostics::line_col(text, e.span.start);
             let diag = format!(
-                "{{\"range\":{{\"start\":{{\"line\":0,\"character\":0}},\"end\":{{\"line\":0,\"character\":1}}}},\"severity\":1,\"message\":\"{}\"}}",
-                json_escape(&e)
+                "{{\"range\":{{\"start\":{{\"line\":{},\"character\":{}}},\"end\":{{\"line\":{},\"character\":{}}}}},\"severity\":1,\"message\":\"{}\"}}",
+                line.saturating_sub(1), col.saturating_sub(1), line.saturating_sub(1), col.saturating_sub(1) + 1,
+                json_escape(&e.message)
             );
             let body = format!(
                 "{{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{{\"uri\":\"{}\",\"diagnostics\":[{}]}}}}",

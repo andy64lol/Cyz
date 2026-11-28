@@ -884,8 +884,7 @@ impl Codegen {
         let filename_str = path.to_string_lossy().to_string();
         let toks = lexer::lex(&src).map_err(|(msg, span)| diagnostics::render_error(&filename_str, &src, span, &msg, None))?;
         let prog = parser::parse(&toks).map_err(|e| {
-            let span = toks.last().map(|t| t.span);
-            diagnostics::render_error(&filename_str, &src, span, &e, None)
+            diagnostics::render_error(&filename_str, &src, Some(e.span), &e.message, None)
         })?;
 
         let stem = alias.map(|a| a.to_string()).unwrap_or_else(|| Path::new(name).file_stem().and_then(|s| s.to_str()).unwrap_or(name).to_string());

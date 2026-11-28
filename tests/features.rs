@@ -444,6 +444,30 @@ int main() {
 }
 
 #[test]
+fn formatter_is_canonical_and_idempotent() {
+    let dir = tmp_dir("formatter");
+    let file = write(
+        &dir,
+        "messy.cyz",
+        "include io;\nint main( ){int32 n=5;match(n){x  if ( x >  3 )=>{io . printf ( \"{}\" , x ) ; }_=>{return 1;}}return 0;}\n",
+    );
+    let path = file.to_str().unwrap();
+    let first = run(&["fmt", path], &dir);
+    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    let once = fs::read_to_string(&file).unwrap();
+    assert!(!once.contains("io ;"), "unexpected spacing:\n{}", once);
+    assert!(!once.contains("io . printf"), "unexpected spacing:\n{}", once);
+    assert!(once.contains("io.printf(\"{}\", x)"), "{}", once);
+
+    let second = run(&["fmt", path], &dir);
+    assert!(second.status.success(), "{}", String::from_utf8_lossy(&second.stderr));
+    assert_eq!(fs::read_to_string(&file).unwrap(), once, "formatter is not idempotent");
+
+    let out = run(&[path, "-o", dir.join("messy").to_str().unwrap()], &dir);
+    assert!(out.status.success(), "formatted source failed to compile: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
 fn run_command_runs_cached_projects() {
     let dir = tmp_dir("run_cached");
     let project = dir.join("hello");

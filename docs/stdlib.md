@@ -55,7 +55,7 @@ Formatting rules:
 - Booleans print `true` / `false`.
 - Arrays print recursively as `[a, b, c]`.
 - Pointers and references print their target values.
-- `int128`/`uint128` are truncated to 64 bits by the formatter.
+- `int128`/`uint128` are printed with full precision by the runtime formatter.
 - Floats use `%f`; array elements use `%g`.
 
 If the first argument is a plain string with no interpolation and no `{}`, remaining

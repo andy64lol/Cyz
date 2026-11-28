@@ -16,16 +16,14 @@ analysis.
 
 ## 2. Scope visibility
 
-- **Ordinary variables** are accessible only in the exact scope where they are declared.
-  They are **not** accessible from nested blocks, `if` bodies, loop bodies, or other
-  functions.
+- **Ordinary variables** are visible from their declaration to the end of their scope,
+  including nested blocks, `if` bodies, and loop bodies. Parameters follow the same rule.
+  Declarations inside a nested scope are not visible after that scope ends.
 - **`global` variables** are visible everywhere: nested scopes, functions, and included
   files.
 - Parameters are declared in the function's outer scope together with the function body's
   top-level statements.
 - Block `{ ... }` and `if`/`else` bodies introduce scopes.
-- A `for` statement does not introduce a scope for its body; this matches established Cyz
-  example behavior.
 - Top-level ordinary declarations and statements are not visible inside functions and are
   not executed when a `main` function exists.
 
