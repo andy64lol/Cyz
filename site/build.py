@@ -321,7 +321,6 @@ TEMPLATE = """<!DOCTYPE html>
 
 <header>
     <div class="wrap header-inner">
-        <img class="logo" src="{rel}assets/cyz.svg" alt="Cyz logo" width="48" height="48">
         <div class="header-text">
             <h1><a href="{rel}index.html">Cyz</a></h1>
             <p>Documentation</p>
@@ -446,7 +445,7 @@ def main() -> int:
     )
 
     # Copy the repository's assets/ into site/assets/ so the published site can
-    # link them (the docs header uses assets/cyz.svg).
+    # link them from documentation pages when needed.
     assets_src = ROOT / "assets"
     assets_dst = SITE / "assets"
     if assets_src.is_dir():
