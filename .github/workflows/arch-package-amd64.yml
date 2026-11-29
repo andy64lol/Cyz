@@ -1,0 +1,19 @@
+name: Arch Package AMD64
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash .github/scripts/install-arch-deps.sh
+      - run: bash .github/scripts/build-arch-package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cyz-arch-package-x86_64
+          path: ./*.pkg.tar.*

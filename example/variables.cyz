@@ -1,0 +1,51 @@
+include io;
+
+global string banner = "variables and memory\n";
+
+int32 add(int32 a, int32 b) {
+  int32 total = a + b;
+  return total;
+}
+
+fn main() {
+  io.printf("{banner}");
+
+  int32 count;               // declared without a value
+  count = 7;                 // definite assignment
+  int64 big = 1_000_000_000; // numeric separators are allowed
+  uint128 huge = 340282366920938463463374607431768211455;
+  float64 pi = 3.14159;
+  bool enabled = true;
+  char letter = 'C';
+  const uint8 limit = 255;
+
+  io.printf("{} {} {} {} {} {}\n", count, big, huge, pi, enabled, letter);
+  io.printf("{}\n", limit);
+  io.printf("{}\n", (count as int64) + big);
+
+  arr[int32] values = [1, 2, 3];
+  io.printf("{} {}\n", values.len, values);
+  unvar arr[int32] values;   // release heap-backed array storage
+
+  string temporary = "gone soon";
+  io.printf("{}\n", temporary);
+  unvar string temporary;    // release heap-backed string storage
+
+  // Ordinary locals are visible in nested blocks; nested declarations do not escape.
+  {
+    int32 nested = add(count, 3);
+    io.printf("{}\n", nested);
+  }
+
+  // Arena checkpoints bound memory in long-running loops.
+  int32 i = 0;
+  while (i < 10) {
+    uint64 checkpoint = arena.checkpoint();
+    arr[int32] scratch = [i, i + 1];
+    arena.reset(checkpoint);
+    i += 1;
+  }
+  io.printf("{}\n", i);
+
+  return 0;
+}

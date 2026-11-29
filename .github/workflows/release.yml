@@ -54,24 +54,8 @@ jobs:
     container: ${{ matrix.container }}
     steps:
       - uses: actions/checkout@v4
-      - name: Disable pacman sandbox (containers block Landlock)
-        run: sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
-      - name: Install dependencies
-        run: pacman -S --noconfirm --needed base-devel rust cargo gcc git shadow
-      - name: Read package version
-        run: echo "PKGVER=$(sed -n 's/^pkgver=//p' PKGBUILD)" >> "$GITHUB_ENV"
-      - name: Prepare source tarball
-        run: |
-          mkdir -p /tmp/cyz-src/cyz-${PKGVER}
-          cp -a . /tmp/cyz-src/cyz-${PKGVER}/
-          cd /tmp/cyz-src
-          tar czf cyz-${PKGVER}.tar.gz cyz-${PKGVER}
-      - name: Build package
-        run: |
-          cp /tmp/cyz-src/cyz-${PKGVER}.tar.gz .
-          useradd -m builder || true
-          chown -R builder:builder .
-          su builder -c "cd \"$GITHUB_WORKSPACE\" && makepkg -s --noconfirm"
+      - run: bash .github/scripts/install-arch-deps.sh
+      - run: bash .github/scripts/build-arch-package.sh
       - name: Upload package
         uses: actions/upload-artifact@v4
         with:
@@ -102,31 +86,8 @@ jobs:
             exit 1
           }
       - name: Stage release assets
-        run: |
-          set -euo pipefail
-          mkdir -p assets
-          cp dist/cyz-bin-x86_64/cyz assets/cyz-x86_64
-          cp dist/cyz-bin-aarch64/cyz assets/cyz-aarch64
-          cp dist/cyz-arch-package-x86_64/*.pkg.tar.* assets/
-          cp dist/cyz-arch-package-aarch64/*.pkg.tar.* assets/
-          (cd assets && sha256sum * > SHA256SUMS)
-          ls -l assets
+        run: bash .github/scripts/stage-release-assets.sh
       - name: Write release notes
-        run: |
-          version="${TAG#v}"
-          previous=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)
-          {
-            echo "Cyz $version"
-            echo
-            if [ -n "$previous" ]; then
-              echo "Changes since $previous:"
-              git log --no-merges --pretty='- %s' "$previous..$TAG"
-            else
-              echo "Initial tagged release."
-              git log --no-merges --pretty='- %s' "$TAG"
-            fi
-            echo
-            echo "Packages: x86_64 and aarch64 Arch Linux archives. Detached debug symbols are x86_64 only."
-          } > notes.md
+        run: bash .github/scripts/write-release-notes.sh
       - name: Create GitHub Release
         run: gh release create "$TAG" assets/* --title "Cyz ${TAG#v}" --notes-file notes.md --verify-tag

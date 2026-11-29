@@ -1,0 +1,39 @@
+include io;
+
+class Person() {
+  init(name, age) {
+    string this.name = name;
+    int8 this.age = age;
+  }
+  fn introduce() {
+    io.printf("I'm {this.name}, and I'm {this.age} old.\n");
+    return 0;
+  }
+}
+
+class Student extends Person() {
+  init(name, age, school) {
+    string this.name = name;
+    int8 this.age = age;
+    string this.school = school;
+  }
+  fn study() {
+    io.printf("{} studies at {}.\n", this.name, this.school);
+    return 0;
+  }
+}
+
+fn main() {
+  new Person -> person("Andy", 15);
+  person.introduce();
+  unvar Person person;
+
+  new Student -> student("Lyn", 16, "Cyz High");
+  student.introduce();      // inherited method
+  student.study();
+  student.name = "Renamed"; // fields are public
+  student.study();
+  unvar Student student;
+
+  return 0;
+}

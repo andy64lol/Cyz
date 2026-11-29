@@ -1,7 +1,10 @@
 include io; // import io
 include example.cyz; // import file
+include text; // C++ string helpers
+include hash.cyz; // Rust hash helpers
+include path.cyz; // Rust path helpers
 
-int8 variable = 10; //this is only avalaible in this scope, not even nested scopes
+int8 variable = 10; // ordinary locals are visible from nested scopes, but not outside their own
 
 // Returning an array of int32 values.
 arr[int32] getScores() {
@@ -80,5 +83,57 @@ int main(){
         io.printf("{score}"); // 200
         unref int32 scoreRef -> score; //same as pointers
     }
+
+    // Classes: constructor, methods, inheritance, and explicit release.
+    new Person -> person("Andy", 15);
+    person.introduce();
+    unvar Person person;
+
+    new Student -> student("Lyn", 16, "Cyz High");
+    student.study();
+    unvar Student student;
+
+    // New C++/Rust-backed stdlib modules.
+    io.printf("{}\n", text.upper("cyz"));
+    io.printf("{}\n", hash.fnv1a64("hello"));
+    io.printf("{}\n", path.filename("/tmp/example.cyz"));
+
+    // Full-width unsigned literals and explicit release.
+    uint128 maximum = 340282366920938463463374607431768211455;
+    io.printf("{}\n", maximum);
+    unvar uint128 maximum;
+
+    // Arena checkpoints keep long-running loops bounded.
+    int32 iteration = 0;
+    while (iteration < 5) {
+        uint64 checkpoint = arena.checkpoint();
+        arr[int32] scratch = [iteration, iteration + 1];
+        arena.reset(checkpoint);
+        iteration += 1;
+    }
+    io.printf("{}\n", iteration);
     return 0;
+}
+
+class Person() {
+    init(name, age) {
+        string this.name = name;
+        int8 this.age = age;
+    }
+    fn introduce() {
+        io.printf("I'm {this.name}, and I'm {this.age} old.\n");
+        return 0;
+    }
+}
+
+class Student extends Person() {
+    init(name, age, school) {
+        string this.name = name;
+        int8 this.age = age;
+        string this.school = school;
+    }
+    fn study() {
+        io.printf("{} studies at {}.\n", this.name, this.school);
+        return 0;
+    }
 }

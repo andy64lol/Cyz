@@ -1,0 +1,20 @@
+name: Arch Package ARM64
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04-arm
+    # The official archlinux image has no arm64 manifest.
+    container: menci/archlinuxarm:latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash .github/scripts/install-arch-deps.sh
+      - run: bash .github/scripts/build-arch-package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cyz-arch-package-aarch64
+          path: ./*.pkg.tar.*

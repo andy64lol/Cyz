@@ -97,6 +97,28 @@
 - [x] **Pages workflow**: `.github/workflows/docs.yml` rebuilds and deploys the generated
       `site/` on docs changes. All generated internal links were verified (0 broken).
 
+## Workflow reorganization (2026-11-29)
+
+- [x] **Per-platform workflows**: replaced the matrix `ci.yml`, `build-binaries.yml`, and
+      `arch-package.yml` with `ci-linux-amd64.yml`, `ci-linux-arm64.yml`, `ci-macos.yml`,
+      `build-linux-amd64.yml`, `build-linux-arm64.yml`, `arch-package-amd64.yml`, and
+      `arch-package-arm64.yml`, following Lynxer's one-workflow-per-platform layout.
+- [x] **Shared scripts**: extracted repeated CI logic into `.github/scripts/`:
+      `install-arch-deps.sh`, `build-arch-package.sh`, `stage-release-assets.sh`,
+      `write-release-notes.sh`, and `sync-andy-repo.sh`. `release.yml` and
+      `sync-andy-repo.yml` now call them instead of duplicating shell blocks.
+- [x] **Validation**: all workflow YAML parses and all shell scripts pass `bash -n`.
+
+## Examples (2026-11-29)
+
+- [x] **Updated `example/main.cyz`**: now also demonstrates classes, inheritance, `unvar`,
+      full-width `uint128` literals, arena checkpoints, and the C++/Rust stdlib modules.
+- [x] **New guides**: `example/classes.cyz` (constructor, methods, inheritance, field
+      mutation, release) and `example/variables.cyz` (typing, definite assignment, arrays,
+      `unvar`, arena checkpoints).
+- [x] **Coverage**: `valid_examples_compile` and all three CI jobs now compile every
+      `example/*.cyz`.
+
 ## Future language features
 
 - [x] **Closures / lambda expressions** and function values (non-capturing lambdas + function values).

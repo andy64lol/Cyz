@@ -1,0 +1,19 @@
+name: CI Linux ARM64
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --verbose
+      - run: cargo test --verbose
+      - name: Check examples
+        run: |
+          for f in example/*.cyz; do
+            cargo run --quiet -- "$f" -o "/tmp/cyz_example_$(basename "$f" .cyz)"
+          done

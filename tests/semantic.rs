@@ -129,6 +129,22 @@ fn valid_examples_compile() {
         .arg(std::env::temp_dir().join("cyz_example_main"))
         .output().unwrap();
     assert!(out.status.success(), "example/main.cyz failed: {}", String::from_utf8_lossy(&out.stderr));
+
+    // Every example in the directory must compile, including the newer guides.
+    let examples = root.join("example");
+    for entry in fs::read_dir(&examples).unwrap().flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|x| x.to_str()) != Some("cyz") {
+            continue;
+        }
+        let out = Command::new(cyz_bin())
+            .arg(&path)
+            .args(["-o"])
+            .arg(std::env::temp_dir().join(format!("cyz_example_{}", path.file_stem().unwrap().to_string_lossy())))
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{} failed: {}", path.display(), String::from_utf8_lossy(&out.stderr));
+    }
 }
 
 #[test]
