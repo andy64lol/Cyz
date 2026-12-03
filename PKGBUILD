@@ -1,6 +1,6 @@
 # Maintainer: Andy <andy64lolxd@gmail.com>
 pkgname=cyz
-pkgver=0.0.2
+pkgver=0.0.3
 pkgrel=1
 pkgdesc="Cyz compiler (.cyz to C via cc)"
 arch=('x86_64' 'aarch64')

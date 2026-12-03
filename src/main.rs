@@ -5,6 +5,7 @@ mod formatter;
 mod lsp;
 mod lexer;
 mod messages;
+mod native;
 mod optimize;
 mod parser;
 mod sema;
@@ -25,6 +26,8 @@ struct CompileArgs {
     compile_only: bool,
     shared: bool,
     cc: Option<String>,
+    backend: Option<String>,
+    target: Option<String>,
     include_dirs: Vec<PathBuf>,
     link_inputs: Vec<PathBuf>,
     debug: bool,
@@ -104,6 +107,22 @@ fn parse_args(args: &[String]) -> Result<CommandLine, String> {
             "-h" | "--help" => help = true,
             "-V" | "--version" => version = true,
             "--emit-c" => a.emit_c = true,
+            "--backend" => {
+                let backend = take_value(args, &mut i, inline_value, "--backend")?;
+                if !matches!(backend.as_str(), "c" | "native") {
+                    return Err(format!("unknown backend '{}'; expected 'c' or 'native'", backend));
+                }
+                a.backend = Some(backend);
+            }
+            "--target" => {
+                let target = take_value(args, &mut i, inline_value, "--target")?;
+                let target = match target.as_str() {
+                    "x86_64" | "x86_64-unknown-linux-gnu" => "x86_64",
+                    "aarch64" | "arm64" | "aarch64-unknown-linux-gnu" => "aarch64",
+                    _ => return Err(format!("unsupported native target '{}'; use x86_64 or aarch64", target)),
+                };
+                a.target = Some(target.to_string());
+            }
             "-c" => a.compile_only = true,
             "-shared" | "--shared" => a.shared = true,
             "--debug" => a.debug = true,
@@ -192,6 +211,8 @@ fn print_help() {
     println!("{}", messages::cli_opt_shared());
     println!("{}", messages::cli_opt_emit_c());
     println!("{}", messages::cli_opt_cc());
+    println!("  --backend <name>  Compiler backend: c or native");
+    println!("  --target <arch>   Native target architecture: x86_64 or aarch64");
     println!("{}", messages::cli_opt_include());
     println!("{}", messages::cli_opt_lang());
     println!("{}", messages::cli_opt_debug());
@@ -209,6 +230,10 @@ fn print_help() {
 
 
 fn compile(a: CompileArgs) {
+    if a.target.is_some() && a.backend.as_deref() != Some("native") {
+        eprintln!("--target can only be used with --backend native");
+        std::process::exit(1);
+    }
     let input_path = a.input.as_deref().unwrap_or("");
     let input_stem = Path::new(input_path)
         .file_stem()
@@ -259,6 +284,19 @@ fn compile(a: CompileArgs) {
     }
 
     optimize::optimize(&mut program);
+
+    if a.backend.as_deref() == Some("native") {
+        if a.emit_c {
+            eprintln!("--emit-c cannot be used with --backend native");
+            std::process::exit(1);
+        }
+        let target = a
+            .target
+            .clone()
+            .unwrap_or_else(|| native::host_arch().to_string());
+        compile_native(&program, &output, a.compile_only, a.shared, &target);
+        return;
+    }
 
     let mut link_inputs: Vec<PathBuf> = Vec::new();
     // Ensure C/C++ stdlib backends exist before codegen resolves `include <name>.so`.
@@ -454,6 +492,46 @@ fn compile(a: CompileArgs) {
         let _ = fs::remove_file(&c_path);
     }
     println!("{}", messages::cli_wrote(&output));
+}
+
+fn compile_native(program: &ast::Program, output: &str, compile_only: bool, shared: bool, target: &str) {
+    if !compile_only && !cfg!(target_os = "linux") {
+        eprintln!("native executable linking currently supports Linux hosts only; use -c to emit an ELF object");
+        std::process::exit(1);
+    }
+    if !compile_only && target != native::host_arch() {
+        eprintln!("cross-target executable linking is not supported yet; use -c to emit a {} object", target);
+        std::process::exit(1);
+    }
+    let object = match native::generate(program, target) {
+        Ok(object) => object,
+        Err(e) => {
+            eprintln!("{}", e);
+            std::process::exit(1);
+        }
+    };
+    let object_path = if compile_only { output.to_string() } else { format!("{}.{}.o", output, std::process::id()) };
+    if let Err(e) = fs::write(&object_path, object) {
+        eprintln!("{}", messages::cli_failed_write(&object_path, e));
+        std::process::exit(1);
+    }
+    if !compile_only {
+        let mut linker = Command::new("cc");
+        if shared {
+            linker.args(["-shared", "-fPIC"]);
+        }
+        let status = linker.arg(&object_path).args(["-lm", "-pthread", "-o", output]).status();
+        let _ = fs::remove_file(&object_path);
+        match status {
+            Ok(status) if status.success() => {}
+            Ok(_) => std::process::exit(1),
+            Err(e) => {
+                eprintln!("failed to run system linker: {}", e);
+                std::process::exit(1);
+            }
+        }
+    }
+    println!("{}", messages::cli_wrote(output));
 }
 
 fn create_project(name: &str) {
@@ -1053,6 +1131,8 @@ fn project_command(command: &str, args: &[String]) -> ! {
         compile_only: false,
         shared: false,
         cc,
+        backend: None,
+        target: None,
         include_dirs,
         link_inputs: manifest.link_inputs.clone(),
         debug,

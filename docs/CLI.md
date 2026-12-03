@@ -16,8 +16,10 @@ cyz new <project-name>
 | `-o <file>` | Output file path. |
 | `-c` | Compile only; produce an object file. |
 | `-shared`, `--shared` | Produce a shared library (compiled with `-fPIC`). |
-| `--emit-c` | Write generated C and stop; does not invoke `cc`. |
-| `--cc <prog>` | C compiler to invoke. Defaults to `$CYZ_CC`, then `cc`. |
+| `--emit-c` | With the C backend, write generated C and stop. |
+| `--cc <prog>` | C backend compiler. Defaults to `$CYZ_CC`, then `cc`. |
+| `--backend <name>` | Select `c` (default) or `native` (direct machine code). |
+| `--target <arch>` | Native target: `x86_64` or `aarch64`/`arm64`; defaults to the host. |
 | `-I <dir>` | Add an include search directory. Repeatable; `-Idir` also works. |
 | `--lang <code>` | Message locale: `en` or `es`. |
 | `--debug` | Emit C `#line` directives and compile with `-g -O0`. |
@@ -41,12 +43,29 @@ require a value must receive one; unknown options are rejected.
 
 ### Intermediate C file
 
-For normal builds, the compiler writes `<output>.c`, invokes the C compiler, then removes
-the C file. Set `CYZ_KEEP_C=1` to keep it:
+With the C backend, normal builds write `<output>.c`, invoke the C compiler, then remove the
+C file. Set `CYZ_KEEP_C=1` to keep it:
 
 ```sh
 CYZ_KEEP_C=1 cyz main.cyz -o app
 # leaves app.c next to app
+```
+
+## Native backend
+
+`--backend native` lowers the supported scalar subset to machine code and writes a native
+relocatable object directly—there is no assembly output or assembler invocation. It supports
+x86-64 and AArch64 Linux object targets, integer, boolean, and pointer types in function
+signatures, local functions, scalar expressions, conditionals, and fixed-arity `extern "C"`
+calls. Cross-target `-c` output is supported; linking executables is currently host-target
+only. String values, includes, variadic calls, aggregate types, and most other language
+features are not supported yet; unsupported programs fail explicitly instead of falling back
+to C. The system linker driver is used only to link the emitted object into an executable.
+
+```sh
+cyz main.cyz --backend native -o app
+# Cross-compile an ARM64 object file without an assembler:
+cyz main.cyz --backend native --target aarch64 -c -o main-arm64.o
 ```
 
 ## Examples
@@ -98,7 +117,7 @@ cyz src/main.cyz -o hello
 ```toml
 [package]
 name = "<name>"
-version = "0.0.2"
+version = "0.0.3"
 entry = "src/main.cyz"
 ```
 

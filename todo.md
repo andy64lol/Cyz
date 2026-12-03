@@ -134,7 +134,7 @@
 ## Completed
 
 ### Baseline
-- [x] **Versioning**: project version `0.0.2`.
+- [x] **Versioning**: project version `0.0.3`.
 - [x] **Diagnostics**: source locations (line/column/span) across lexer, parser, semantic
       analysis, and codegen; `filename:line:column: error: ...` with notes.
 - [x] **Translation/i18n keys**: all user-facing messages centralized in

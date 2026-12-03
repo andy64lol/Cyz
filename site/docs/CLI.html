@@ -94,8 +94,10 @@ cyz new &lt;project-name&gt;</code></pre>
 <tr><td><code>-o &lt;file&gt;</code></td><td>Output file path.</td></tr>
 <tr><td><code>-c</code></td><td>Compile only; produce an object file.</td></tr>
 <tr><td><code>-shared</code>, <code>--shared</code></td><td>Produce a shared library (compiled with <code>-fPIC</code>).</td></tr>
-<tr><td><code>--emit-c</code></td><td>Write generated C and stop; does not invoke <code>cc</code>.</td></tr>
-<tr><td><code>--cc &lt;prog&gt;</code></td><td>C compiler to invoke. Defaults to <code>$CYZ_CC</code>, then <code>cc</code>.</td></tr>
+<tr><td><code>--emit-c</code></td><td>With the C backend, write generated C and stop.</td></tr>
+<tr><td><code>--cc &lt;prog&gt;</code></td><td>C backend compiler. Defaults to <code>$CYZ_CC</code>, then <code>cc</code>.</td></tr>
+<tr><td><code>--backend &lt;name&gt;</code></td><td>Select <code>c</code> (default) or <code>native</code> (direct machine code).</td></tr>
+<tr><td><code>--target &lt;arch&gt;</code></td><td>Native target: <code>x86_64</code> or <code>aarch64</code>/<code>arm64</code>; defaults to the host.</td></tr>
 <tr><td><code>-I &lt;dir&gt;</code></td><td>Add an include search directory. Repeatable; <code>-Idir</code> also works.</td></tr>
 <tr><td><code>--lang &lt;code&gt;</code></td><td>Message locale: <code>en</code> or <code>es</code>.</td></tr>
 <tr><td><code>--debug</code></td><td>Emit C <code>#line</code> directives and compile with <code>-g -O0</code>.</td></tr>
@@ -114,9 +116,14 @@ cyz new &lt;project-name&gt;</code></pre>
 </table>
 <p><code>-c</code> and <code>-shared</code> cannot be used together. Exactly one input file is accepted. Options that require a value must receive one; unknown options are rejected.</p>
 <h3 id="intermediate-c-file">Intermediate C file</h3>
-<p>For normal builds, the compiler writes <code>&lt;output&gt;.c</code>, invokes the C compiler, then removes the C file. Set <code>CYZ_KEEP_C=1</code> to keep it:</p>
+<p>With the C backend, normal builds write <code>&lt;output&gt;.c</code>, invoke the C compiler, then remove the C file. Set <code>CYZ_KEEP_C=1</code> to keep it:</p>
 <pre><code>CYZ_KEEP_C=1 cyz main.cyz -o app
 # leaves app.c next to app</code></pre>
+<h2 id="native-backend">Native backend</h2>
+<p><code>--backend native</code> lowers the supported scalar subset to machine code and writes a native relocatable object directly—there is no assembly output or assembler invocation. It supports x86-64 and AArch64 Linux object targets, integer, boolean, and pointer types in function signatures, local functions, scalar expressions, conditionals, and fixed-arity <code>extern &quot;C&quot;</code> calls. Cross-target <code>-c</code> output is supported; linking executables is currently host-target only. String values, includes, variadic calls, aggregate types, and most other language features are not supported yet; unsupported programs fail explicitly instead of falling back to C. The system linker driver is used only to link the emitted object into an executable.</p>
+<pre><code>cyz main.cyz --backend native -o app
+# Cross-compile an ARM64 object file without an assembler:
+cyz main.cyz --backend native --target aarch64 -c -o main-arm64.o</code></pre>
 <h2 id="examples">Examples</h2>
 <pre><code># Build an executable
 cyz example/main.cyz -o app
@@ -155,7 +162,7 @@ cyz src/main.cyz -o hello</code></pre>
 <p><code>cyz.toml</code>:</p>
 <pre><code>[package]
 name = &quot;&lt;name&gt;&quot;
-version = &quot;0.0.2&quot;
+version = &quot;0.0.3&quot;
 entry = &quot;src/main.cyz&quot;</code></pre>
 <p><code>src/main.cyz</code> is a minimal program that includes <code>io</code> and prints a greeting.</p>
 <p>Manifest-driven builds are available: <code>cyz build</code>, <code>cyz run</code>, and <code>cyz check</code> read <code>cyz.toml</code> (see <code>cyz new</code>). The incremental cache key includes source files, dependency contents, compiler version, command, build flags, and <code>--cc</code>, so changing any of those forces a rebuild.</p>

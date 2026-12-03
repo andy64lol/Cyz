@@ -3,8 +3,9 @@
 ![Cyz](https://img.shields.io/badge/Cyz-compiler-blue?style=for-the-badge)
 [![Build](https://github.com/andy64lol/Cyz/actions/workflows/ci.yml/badge.svg)](https://github.com/andy64lol/Cyz/actions/workflows/ci.yml)
 
-Cyz is a small, statically typed language that compiles `.cyz` source to C and then
-to a native executable via `cc`.
+Cyz is a small, statically typed language. Its default backend compiles `.cyz` source through
+C; an experimental native backend (`--backend native`) emits machine-code object files for a
+supported scalar subset on x86-64 and ARM64, including fixed-arity C ABI calls.
 
 → **[Documentation](docs/README.md)** | **[Language reference](docs/language.md)** | **[Stdlib](docs/stdlib/README.md)**
 
